@@ -71,6 +71,14 @@ def initialize_database() -> None:
                 duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
                 is_afk INTEGER NOT NULL DEFAULT 0 CHECK(is_afk IN (0, 1))
             );
+            CREATE TABLE IF NOT EXISTS app_metadata (
+                device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                app_id TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                icon_url TEXT,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (device_id, app_id)
+            );
             CREATE TABLE IF NOT EXISTS trackers (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -78,6 +86,14 @@ def initialize_database() -> None:
                 kind TEXT NOT NULL DEFAULT 'app' CHECK(kind IN ('app', 'website')),
                 daily_limit_seconds INTEGER NOT NULL CHECK(daily_limit_seconds > 0),
                 reminder_seconds INTEGER,
+                category_id TEXT REFERENCES tracker_categories(id) ON DELETE SET NULL,
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS tracker_categories (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS tracker_devices (
@@ -109,6 +125,15 @@ def initialize_database() -> None:
             db.execute("ALTER TABLE trackers ADD COLUMN reminder_seconds INTEGER")
         if "kind" not in tracker_columns:
             db.execute("ALTER TABLE trackers ADD COLUMN kind TEXT NOT NULL DEFAULT 'app'")
+        if "category_id" not in tracker_columns:
+            db.execute("ALTER TABLE trackers ADD COLUMN category_id TEXT REFERENCES tracker_categories(id) ON DELETE SET NULL")
+        if "enabled" not in tracker_columns:
+            db.execute("ALTER TABLE trackers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+        session_columns = {row["name"] for row in db.execute("PRAGMA table_info(usage_sessions)")}
+        if "display_name" not in session_columns:
+            db.execute("ALTER TABLE usage_sessions ADD COLUMN display_name TEXT")
+        if "icon_url" not in session_columns:
+            db.execute("ALTER TABLE usage_sessions ADD COLUMN icon_url TEXT")
 
 
 def require_admin(
@@ -148,6 +173,8 @@ class UsageRecord(BaseModel):
     started_at: datetime
     duration_seconds: int = Field(gt=0, le=86400)
     is_afk: bool = False
+    display_name: str | None = Field(default=None, max_length=255)
+    icon_url: str | None = Field(default=None, max_length=200_000)
 
     @field_validator("started_at")
     @classmethod
@@ -155,6 +182,65 @@ class UsageRecord(BaseModel):
         if started_at.tzinfo is None or started_at.utcoffset() is None:
             raise ValueError("started_at must include a timezone")
         return started_at
+
+    @field_validator("display_name")
+    @classmethod
+    def display_name_must_not_be_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class AppMetadataInput(BaseModel):
+    app_id: str = Field(min_length=1, max_length=255)
+    display_name: str = Field(min_length=1, max_length=255)
+    icon_url: str | None = Field(default=None, max_length=200_000)
+
+    @field_validator("icon_url")
+    @classmethod
+    def icon_must_be_safe(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value.startswith("data:image/png;base64,"):
+            return value
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("icon_url must be an HTTP(S) URL or image data URL")
+        return value
+
+    @field_validator("display_name")
+    @classmethod
+    def display_name_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("display_name must not be blank")
+        return cleaned
+
+
+class CategoryInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    tracker_ids: list[str] = Field(min_length=1, max_length=100)
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def category_name_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("name must not be blank")
+        return cleaned
+
+    @field_validator("tracker_ids")
+    @classmethod
+    def tracker_ids_must_be_unique(cls, tracker_ids: list[str]) -> list[str]:
+        if len(tracker_ids) != len(set(tracker_ids)):
+            raise ValueError("tracker_ids must not contain duplicates")
+        return tracker_ids
+
+
+class CategoryEnabledInput(BaseModel):
+    enabled: bool
 
 
 class UsageBatch(BaseModel):
@@ -323,8 +409,9 @@ def add_usage(payload: UsageBatch, device_id: Annotated[str, Depends(require_dev
     if payload.records:
         with connect() as db:
             db.executemany(
-                """INSERT INTO usage_sessions(device_id, app_id, started_at, duration_seconds, is_afk)
-                   VALUES (?, ?, ?, ?, ?)""",
+                """INSERT INTO usage_sessions(
+                       device_id, app_id, started_at, duration_seconds, is_afk, display_name, icon_url
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 [
                     (
                         device_id,
@@ -332,20 +419,67 @@ def add_usage(payload: UsageBatch, device_id: Annotated[str, Depends(require_dev
                         record.started_at.astimezone(timezone.utc).isoformat(),
                         record.duration_seconds,
                         int(record.is_afk),
+                        record.display_name,
+                        record.icon_url,
                     )
                     for record in payload.records
                 ],
             )
+            db.executemany(
+                """INSERT INTO app_metadata(device_id, app_id, display_name, icon_url, updated_at)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(device_id, app_id) DO UPDATE SET
+                       display_name = excluded.display_name,
+                       icon_url = COALESCE(excluded.icon_url, app_metadata.icon_url),
+                       updated_at = excluded.updated_at""",
+                [
+                    (
+                        device_id,
+                        record.app_id,
+                        record.display_name.strip(),
+                        record.icon_url,
+                        datetime.now(timezone.utc).isoformat(),
+                    )
+                    for record in payload.records
+                    if record.display_name and not record.is_afk
+                ],
+            )
     return {"accepted": len(payload.records)}
+
+
+@app.post("/api/metadata", status_code=status.HTTP_204_NO_CONTENT, response_class=Response, response_model=None)
+def update_app_metadata(
+    payload: AppMetadataInput,
+    device_id: Annotated[str, Depends(require_device)],
+) -> Response:
+    with connect() as db:
+        db.execute(
+            """INSERT INTO app_metadata(device_id, app_id, display_name, icon_url, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(device_id, app_id) DO UPDATE SET
+                   display_name = excluded.display_name,
+                   icon_url = excluded.icon_url,
+                   updated_at = excluded.updated_at""",
+            (
+                device_id,
+                payload.app_id,
+                payload.display_name.strip(),
+                payload.icon_url,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/api/client/config")
 def client_config(device_id: Annotated[str, Depends(require_device)]) -> dict[str, object]:
     with connect() as db:
         trackers = db.execute(
-            """SELECT t.id, t.name, t.kind, t.app_id, t.daily_limit_seconds, t.reminder_seconds
+            """SELECT t.id, t.name, t.kind, t.app_id, t.daily_limit_seconds, t.reminder_seconds,
+                      t.enabled, t.category_id, COALESCE(c.enabled, 1) AS category_enabled
                FROM trackers t
                JOIN tracker_devices td ON td.tracker_id = t.id
+               LEFT JOIN tracker_categories c ON c.id = t.category_id
                WHERE td.device_id = ?""",
             (device_id,),
         ).fetchall()
@@ -366,6 +500,9 @@ def client_config(device_id: Annotated[str, Depends(require_device)]) -> dict[st
                     "app_id": tracker["app_id"],
                     "daily_limit_seconds": tracker["daily_limit_seconds"],
                     "reminder_seconds": tracker["reminder_seconds"],
+                    "enabled": bool(tracker["enabled"]),
+                    "category_id": tracker["category_id"],
+                    "category_enabled": bool(tracker["category_enabled"]),
                     "used_seconds": usage_for_app(db, tracker["app_id"], assigned, tracker["kind"]),
                 }
             )
@@ -397,15 +534,103 @@ def delete_device(device_id: str) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@app.get(
+    "/api/admin/devices/{device_id}/logs",
+    dependencies=[Depends(require_admin)],
+)
+def device_logs(
+    device_id: str,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[dict[str, object]]:
+    with connect() as db:
+        if db.execute("SELECT 1 FROM devices WHERE id = ?", (device_id,)).fetchone() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+        rows = db.execute(
+            """SELECT u.id, u.app_id, u.started_at, u.duration_seconds, u.is_afk,
+                      COALESCE(u.display_name, m.display_name, u.app_id) AS display_name,
+                      COALESCE(u.icon_url, m.icon_url) AS icon_url
+               FROM usage_sessions u
+               LEFT JOIN app_metadata m ON m.device_id = u.device_id AND m.app_id = u.app_id
+               WHERE u.device_id = ?
+               ORDER BY u.started_at DESC, u.id DESC LIMIT ?""",
+            (device_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.get(
+    "/api/admin/devices/{device_id}/stats",
+    dependencies=[Depends(require_admin)],
+)
+def device_stats(
+    device_id: str,
+    days: Annotated[int, Query(ge=1, le=90)] = 30,
+) -> dict[str, object]:
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    start_at = datetime.combine(start_day, time.min, timezone.utc).isoformat()
+    end_at = datetime.combine(today + timedelta(days=1), time.min, timezone.utc).isoformat()
+    with connect() as db:
+        if db.execute("SELECT 1 FROM devices WHERE id = ?", (device_id,)).fetchone() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+        totals = db.execute(
+            """SELECT COALESCE(SUM(CASE WHEN is_afk = 0 THEN duration_seconds ELSE 0 END), 0)
+                          AS active_seconds,
+                      COALESCE(SUM(CASE WHEN is_afk = 1 THEN duration_seconds ELSE 0 END), 0)
+                          AS afk_seconds,
+                      COUNT(*) AS session_count
+               FROM usage_sessions
+               WHERE device_id = ? AND started_at >= ? AND started_at < ?""",
+            (device_id, start_at, end_at),
+        ).fetchone()
+        apps = db.execute(
+            """SELECT u.app_id,
+                      COALESCE(MAX(m.display_name), MAX(u.display_name), u.app_id) AS display_name,
+                      MAX(m.icon_url) AS icon_url,
+                      SUM(CASE WHEN u.is_afk = 0 THEN u.duration_seconds ELSE 0 END) AS active_seconds,
+                      SUM(CASE WHEN u.is_afk = 1 THEN u.duration_seconds ELSE 0 END) AS afk_seconds
+               FROM usage_sessions u
+               LEFT JOIN app_metadata m ON m.device_id = u.device_id AND m.app_id = u.app_id
+               WHERE u.device_id = ? AND u.started_at >= ? AND u.started_at < ?
+               GROUP BY u.app_id ORDER BY active_seconds DESC""",
+            (device_id, start_at, end_at),
+        ).fetchall()
+        daily = db.execute(
+            """SELECT substr(started_at, 1, 10) AS day,
+                      SUM(CASE WHEN is_afk = 0 THEN duration_seconds ELSE 0 END) AS active_seconds,
+                      SUM(CASE WHEN is_afk = 1 THEN duration_seconds ELSE 0 END) AS afk_seconds
+               FROM usage_sessions
+               WHERE device_id = ? AND started_at >= ? AND started_at < ?
+               GROUP BY substr(started_at, 1, 10) ORDER BY day""",
+            (device_id, start_at, end_at),
+        ).fetchall()
+    daily_by_day = {row["day"]: dict(row) for row in daily}
+    return {
+        **dict(totals),
+        "days": [
+            {
+                "day": (start_day + timedelta(days=offset)).isoformat(),
+                "active_seconds": int(daily_by_day.get((start_day + timedelta(days=offset)).isoformat(), {}).get("active_seconds", 0)),
+                "afk_seconds": int(daily_by_day.get((start_day + timedelta(days=offset)).isoformat(), {}).get("afk_seconds", 0)),
+            }
+            for offset in range(days)
+        ],
+        "apps": [dict(row) for row in apps],
+    }
+
+
 @app.get("/api/admin/summary", dependencies=[Depends(require_admin)])
 def summary() -> list[dict[str, object]]:
     utc_day = datetime.now(timezone.utc).date().isoformat()
     with connect() as db:
         rows = db.execute(
             """SELECT u.app_id,
+                      COALESCE(MAX(m.display_name), MAX(u.display_name), u.app_id) AS display_name,
+                      MAX(m.icon_url) AS icon_url,
                       SUM(CASE WHEN u.is_afk = 0 THEN u.duration_seconds ELSE 0 END) AS seconds,
                       SUM(CASE WHEN u.is_afk = 1 THEN u.duration_seconds ELSE 0 END) AS afk_seconds
                FROM usage_sessions u
+               LEFT JOIN app_metadata m ON m.device_id = u.device_id AND m.app_id = u.app_id
                WHERE u.started_at >= ?
                GROUP BY u.app_id ORDER BY seconds DESC""",
             (f"{utc_day}T00:00:00+00:00",),
@@ -430,12 +655,15 @@ def usage_history(days: Annotated[int, Query(ge=1, le=90)] = 7) -> dict[str, obj
             (start_at, end_at),
         ).fetchall()
         app_rows = db.execute(
-            """SELECT app_id,
+            """SELECT u.app_id,
+                      COALESCE(MAX(m.display_name), MAX(u.display_name), u.app_id) AS display_name,
+                      MAX(m.icon_url) AS icon_url,
                       SUM(CASE WHEN is_afk = 0 THEN duration_seconds ELSE 0 END) AS active_seconds,
                       SUM(CASE WHEN is_afk = 1 THEN duration_seconds ELSE 0 END) AS afk_seconds
-               FROM usage_sessions
-               WHERE started_at >= ? AND started_at < ?
-               GROUP BY app_id ORDER BY active_seconds DESC""",
+               FROM usage_sessions u
+               LEFT JOIN app_metadata m ON m.device_id = u.device_id AND m.app_id = u.app_id
+               WHERE u.started_at >= ? AND u.started_at < ?
+               GROUP BY u.app_id ORDER BY active_seconds DESC""",
             (start_at, end_at),
         ).fetchall()
     daily = {row["day"]: dict(row) for row in daily_rows}
@@ -497,7 +725,10 @@ def export_usage(days: Annotated[int, Query(ge=1, le=365)] = 30) -> Response:
 def list_trackers() -> list[dict[str, object]]:
     with connect() as db:
         trackers = db.execute(
-            "SELECT id, name, kind, app_id, daily_limit_seconds, reminder_seconds FROM trackers ORDER BY name"
+            """SELECT t.id, t.name, t.kind, t.app_id, t.daily_limit_seconds, t.reminder_seconds,
+                      t.enabled, t.category_id, COALESCE(c.enabled, 1) AS category_enabled
+               FROM trackers t LEFT JOIN tracker_categories c ON c.id = t.category_id
+               ORDER BY t.name"""
         ).fetchall()
         result = []
         for tracker in trackers:
@@ -505,7 +736,22 @@ def list_trackers() -> list[dict[str, object]]:
                 "SELECT device_id FROM tracker_devices WHERE tracker_id = ?",
                 (tracker["id"],),
             ).fetchall()
-            result.append({**dict(tracker), "device_ids": [device["device_id"] for device in devices]})
+            subject_id = f"website:{tracker['app_id']}" if tracker["kind"] == "website" else tracker["app_id"]
+            metadata = db.execute(
+                """SELECT m.display_name, m.icon_url
+                   FROM app_metadata m JOIN tracker_devices td ON td.device_id = m.device_id
+                   WHERE td.tracker_id = ? AND m.app_id = ?
+                   ORDER BY m.updated_at DESC LIMIT 1""",
+                (tracker["id"], subject_id),
+            ).fetchone()
+            result.append(
+                {
+                    **dict(tracker),
+                    "device_ids": [device["device_id"] for device in devices],
+                    "display_name": metadata["display_name"] if metadata else tracker["name"],
+                    "icon_url": metadata["icon_url"] if metadata else None,
+                }
+            )
     return result
 
 
@@ -535,6 +781,122 @@ def create_tracker(payload: TrackerInput) -> dict[str, str]:
             [(tracker_id, device_id) for device_id in payload.device_ids],
         )
     return {"id": tracker_id}
+
+
+@app.get("/api/admin/categories", dependencies=[Depends(require_admin)])
+def list_categories() -> list[dict[str, object]]:
+    with connect() as db:
+        rows = db.execute(
+            """SELECT c.id, c.name, c.enabled, c.created_at,
+                      COALESCE(json_group_array(t.id) FILTER (WHERE t.id IS NOT NULL), '[]') AS tracker_ids
+               FROM tracker_categories c
+               LEFT JOIN trackers t ON t.category_id = c.id
+               GROUP BY c.id ORDER BY c.name"""
+        ).fetchall()
+    return [
+        {
+            **dict(row),
+            "enabled": bool(row["enabled"]),
+            "tracker_ids": json.loads(row["tracker_ids"]),
+        }
+        for row in rows
+    ]
+
+
+@app.post(
+    "/api/admin/categories",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+def create_category(payload: CategoryInput) -> dict[str, str]:
+    category_id = str(uuid4())
+    with connect() as db:
+        if db.execute(
+            "SELECT 1 FROM tracker_categories WHERE name = ?", (payload.name.strip(),)
+        ).fetchone():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Category name already exists")
+        known_trackers = {
+            row["id"]
+            for row in db.execute(
+                f"SELECT id FROM trackers WHERE id IN ({','.join('?' for _ in payload.tracker_ids)})",
+                payload.tracker_ids,
+            ).fetchall()
+        }
+        if known_trackers != set(payload.tracker_ids):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unknown tracker selected")
+        db.execute(
+            "INSERT INTO tracker_categories(id, name, enabled, created_at) VALUES (?, ?, ?, ?)",
+            (category_id, payload.name.strip(), int(payload.enabled), datetime.now(timezone.utc).isoformat()),
+        )
+        db.executemany(
+            "UPDATE trackers SET category_id = ? WHERE id = ?",
+            [(category_id, tracker_id) for tracker_id in payload.tracker_ids],
+        )
+    return {"id": category_id}
+
+
+@app.put("/api/admin/categories/{category_id}", dependencies=[Depends(require_admin)])
+def update_category(category_id: str, payload: CategoryInput) -> dict[str, str]:
+    with connect() as db:
+        category = db.execute(
+            "SELECT 1 FROM tracker_categories WHERE id = ?", (category_id,)
+        ).fetchone()
+        if category is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+        if db.execute(
+            "SELECT 1 FROM tracker_categories WHERE name = ? AND id != ?",
+            (payload.name.strip(), category_id),
+        ).fetchone():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Category name already exists")
+        known_trackers = {
+            row["id"]
+            for row in db.execute(
+                f"SELECT id FROM trackers WHERE id IN ({','.join('?' for _ in payload.tracker_ids)})",
+                payload.tracker_ids,
+            ).fetchall()
+        }
+        if known_trackers != set(payload.tracker_ids):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unknown tracker selected")
+        db.execute(
+            "UPDATE tracker_categories SET name = ?, enabled = ? WHERE id = ?",
+            (payload.name.strip(), int(payload.enabled), category_id),
+        )
+        db.execute("UPDATE trackers SET category_id = NULL WHERE category_id = ?", (category_id,))
+        db.executemany(
+            "UPDATE trackers SET category_id = ? WHERE id = ?",
+            [(category_id, tracker_id) for tracker_id in payload.tracker_ids],
+        )
+    return {"id": category_id}
+
+
+@app.patch(
+    "/api/admin/categories/{category_id}/enabled",
+    dependencies=[Depends(require_admin)],
+)
+def set_category_enabled(category_id: str, payload: CategoryEnabledInput) -> dict[str, bool]:
+    with connect() as db:
+        cursor = db.execute(
+            "UPDATE tracker_categories SET enabled = ? WHERE id = ?",
+            (int(payload.enabled), category_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+    return {"enabled": payload.enabled}
+
+
+@app.delete(
+    "/api/admin/categories/{category_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    response_model=None,
+    dependencies=[Depends(require_admin)],
+)
+def delete_category(category_id: str) -> Response:
+    with connect() as db:
+        cursor = db.execute("DELETE FROM tracker_categories WHERE id = ?", (category_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/api/admin/schedules", dependencies=[Depends(require_admin)])

@@ -97,7 +97,13 @@ def test_tracker_is_device_scoped_and_afk_is_excluded(tmp_path, monkeypatch):
 
         summary = {row["app_id"]: row for row in client.get("/api/admin/summary", headers=ADMIN).json()}
         assert summary["firefox"]["seconds"] == 120
-        assert summary["__afk__"] == {"app_id": "__afk__", "seconds": 0, "afk_seconds": 180}
+        assert summary["__afk__"] == {
+            "app_id": "__afk__",
+            "display_name": "__afk__",
+            "icon_url": None,
+            "seconds": 0,
+            "afk_seconds": 180,
+        }
         history = client.get("/api/admin/history?days=7", headers=ADMIN).json()
         assert len(history["days"]) == 7
         assert history["total_active_seconds"] == 120
@@ -110,6 +116,127 @@ def test_tracker_is_device_scoped_and_afk_is_excluded(tmp_path, monkeypatch):
         assert client.delete(
             f"/api/admin/schedules/{schedule.json()['id']}", headers=ADMIN
         ).status_code == 204
+
+
+def test_device_logs_stats_metadata_and_category_toggle(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
+    with TestClient(main.app) as client:
+        device = register_device(client, "Browser", "browser")
+        auth = {"Authorization": f"Bearer {device['device_token']}"}
+        tracker_ids = []
+        for name, kind, app_id in (
+            ("Firefox", "app", "firefox"),
+            ("Example website", "website", "example.com"),
+        ):
+            response = client.post(
+                "/api/admin/trackers",
+                headers=ADMIN,
+                json={
+                    "name": name,
+                    "kind": kind,
+                    "app_id": app_id,
+                    "daily_limit_minutes": 30,
+                    "device_ids": [device["device_id"]],
+                },
+            )
+            assert response.status_code == 201
+            tracker_ids.append(response.json()["id"])
+
+        category = client.post(
+            "/api/admin/categories",
+            headers=ADMIN,
+            json={"name": "Focus blockers", "tracker_ids": tracker_ids},
+        )
+        assert category.status_code == 201
+        category_id = category.json()["id"]
+        listed_category = client.get("/api/admin/categories", headers=ADMIN).json()[0]
+        assert set(listed_category["tracker_ids"]) == set(tracker_ids)
+
+        config = client.get("/api/client/config", headers=auth).json()
+        assert all(tracker["category_enabled"] is True for tracker in config["trackers"])
+        disabled = client.patch(
+            f"/api/admin/categories/{category_id}/enabled",
+            headers=ADMIN,
+            json={"enabled": False},
+        )
+        assert disabled.json() == {"enabled": False}
+        config = client.get("/api/client/config", headers=auth).json()
+        assert all(tracker["category_enabled"] is False for tracker in config["trackers"])
+
+        metadata = client.post(
+            "/api/metadata",
+            headers=auth,
+            json={
+                "app_id": "firefox",
+                "display_name": "Mozilla Firefox",
+                "icon_url": "https://example.com/favicon.png",
+            },
+        )
+        assert metadata.status_code == 204
+        now = datetime.now(timezone.utc).isoformat()
+        usage = client.post(
+            "/api/usage",
+            headers=auth,
+            json={
+                "records": [
+                    {"app_id": "firefox", "started_at": now, "duration_seconds": 120},
+                    {
+                        "app_id": "__afk__",
+                        "started_at": now,
+                        "duration_seconds": 30,
+                        "is_afk": True,
+                    },
+                ]
+            },
+        )
+        assert usage.status_code == 200
+        logs = client.get(f"/api/admin/devices/{device['device_id']}/logs", headers=ADMIN)
+        assert logs.status_code == 200
+        assert logs.json()[1]["display_name"] == "Mozilla Firefox"
+        assert logs.json()[1]["icon_url"] == "https://example.com/favicon.png"
+        website_metadata = client.post(
+            "/api/metadata",
+            headers=auth,
+            json={
+                "app_id": "website:example.com",
+                "display_name": "Example Homepage",
+                "icon_url": "https://example.com/favicon.png",
+            },
+        )
+        assert website_metadata.status_code == 204
+        website_tracker = next(
+            tracker
+            for tracker in client.get("/api/admin/trackers", headers=ADMIN).json()
+            if tracker["kind"] == "website"
+        )
+        assert website_tracker["display_name"] == "Example Homepage"
+        assert website_tracker["icon_url"] == "https://example.com/favicon.png"
+
+        stats = client.get(f"/api/admin/devices/{device['device_id']}/stats?days=7", headers=ADMIN)
+        assert stats.status_code == 200
+        assert stats.json()["active_seconds"] == 120
+        assert stats.json()["afk_seconds"] == 30
+        assert stats.json()["session_count"] == 2
+        firefox = next(app for app in stats.json()["apps"] if app["app_id"] == "firefox")
+        assert firefox["display_name"] == "Mozilla Firefox"
+
+        assert client.delete(f"/api/admin/categories/{category_id}", headers=ADMIN).status_code == 204
+        assert all(
+            tracker["category_id"] is None
+            for tracker in client.get("/api/admin/trackers", headers=ADMIN).json()
+        )
+
+
+def test_metadata_rejects_non_http_icon_urls(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
+    with TestClient(main.app) as client:
+        device = register_device(client, "desktop", "linux")
+        response = client.post(
+            "/api/metadata",
+            headers={"Authorization": f"Bearer {device['device_token']}"},
+            json={"app_id": "editor", "display_name": "Editor", "icon_url": "javascript:alert(1)"},
+        )
+        assert response.status_code == 422
 
 
 def test_website_tracker_counts_domain_and_subdomains(tmp_path, monkeypatch):
@@ -258,6 +385,26 @@ def test_existing_database_gets_tracker_reminder_migration(tmp_path, monkeypatch
     database = tmp_path / "legacy.db"
     with sqlite3.connect(database) as db:
         db.execute(
+            """CREATE TABLE devices (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                last_seen TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE usage_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                app_id TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+                is_afk INTEGER NOT NULL DEFAULT 0 CHECK(is_afk IN (0, 1))
+            )"""
+        )
+        db.execute(
             """CREATE TABLE trackers (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -269,5 +416,7 @@ def test_existing_database_gets_tracker_reminder_migration(tmp_path, monkeypatch
     monkeypatch.setattr(main, "DATABASE", str(database))
     with TestClient(main.app):
         with sqlite3.connect(database) as db:
-            columns = {row[1] for row in db.execute("PRAGMA table_info(trackers)")}
-    assert {"reminder_seconds", "kind"} <= columns
+            tracker_columns = {row[1] for row in db.execute("PRAGMA table_info(trackers)")}
+            session_columns = {row[1] for row in db.execute("PRAGMA table_info(usage_sessions)")}
+    assert {"reminder_seconds", "kind", "category_id", "enabled"} <= tracker_columns
+    assert {"display_name", "icon_url"} <= session_columns

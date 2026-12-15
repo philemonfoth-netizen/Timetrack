@@ -123,6 +123,14 @@
     .panel-heading h2 { margin: 0; font: 700 15px Manrope, sans-serif; letter-spacing: -.2px; }
     .panel-kicker { color: var(--muted); font-size: 11px; }
     .usage-list, .device-list, .tracker-list { display: grid; gap: 12px; }
+    .page-view[hidden], [data-view][hidden] { display: none !important; }
+    .app-logo { width: 30px; height: 30px; flex: 0 0 auto; border-radius: 8px; object-fit: cover; background: var(--purple-soft); }
+    .session-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid var(--soft-line); border-radius: 10px; background: var(--surface-raised); }
+    .session-main { display: flex; min-width: 0; align-items: center; gap: 10px; }
+    .session-title { overflow: hidden; color: var(--text-strong); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .session-meta { margin-top: 3px; color: var(--muted); font-size: 10px; }
+    .category-state { flex: 0 0 auto; padding: 5px 8px; border: 0; border-radius: 7px; background: #e9f8f2; color: #258768; font-size: 10px; font-weight: 700; cursor: pointer; }
+    .category-state.disabled { background: #fff0f0; color: #b55760; }
     .history-chart { display: grid; grid-template-columns: repeat(var(--chart-columns, 7), minmax(18px, 1fr)); gap: 8px; align-items: end; min-width: 420px; min-height: 150px; }
     .history-scroll { overflow-x: auto; padding: 8px 0; }
     .history-column { display: flex; min-width: 0; height: 138px; flex-direction: column; justify-content: end; align-items: center; gap: 7px; }
@@ -176,6 +184,8 @@
     :root[data-theme="dark"] .device-icon { background: #302d50; color: #b0aaff; }
     :root[data-theme="dark"] .online-badge { background: #1b3c35; color: #77d9b4; }
     :root[data-theme="dark"] .offline-badge { background: #30313f; color: #aaaabc; }
+    :root[data-theme="dark"] .category-state { background: #1b3c35; color: #77d9b4; }
+    :root[data-theme="dark"] .category-state.disabled { background: #432b36; color: #f1a4b0; }
     :root[data-theme="dark"] .tracker-remove, :root[data-theme="dark"] .device-remove { background: #432b36; color: #f1a4b0; }
     :root[data-theme="dark"] .nav-link.active { background: #302d50; }
     :root[data-theme="dark"] .button-quiet:hover { border-color: #514d7a; }
@@ -221,9 +231,10 @@
       </div>
       <div class="nav-label">Workspace</div>
       <nav aria-label="Main navigation">
-        <a class="nav-link active" href="#overview"><span class="nav-icon" aria-hidden="true">◫</span>Overview</a>
-        <a class="nav-link" href="#devices"><span class="nav-icon" aria-hidden="true">▣</span>Devices</a>
-        <a class="nav-link" href="#trackers"><span class="nav-icon" aria-hidden="true">◷</span>App limits</a>
+        <a class="nav-link active" data-page="overview" href="#overview"><span class="nav-icon" aria-hidden="true">◫</span>Dashboard</a>
+        <a class="nav-link" data-page="devices" href="#devices"><span class="nav-icon" aria-hidden="true">▣</span>Devices &amp; logs</a>
+        <a class="nav-link" data-page="blockers" href="#blockers"><span class="nav-icon" aria-hidden="true">◷</span>Blockers</a>
+        <a class="nav-link" data-page="settings" href="#settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="server-card">
@@ -233,19 +244,19 @@
     </aside>
     <div class="main-column">
       <header class="topbar">
-        <div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong>Overview</strong></div>
+        <div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="page-title">Dashboard</strong></div>
         <div class="topbar-actions">
           <span id="refresh-note" class="refresh-note">Waiting for connection</span>
           <button id="theme-toggle" class="button-quiet theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
             <span id="theme-icon" class="theme-icon" aria-hidden="true">☾</span><span id="theme-label">Dark</span>
           </button>
-          <button id="settings-button" class="button-quiet" type="button">Manage limits</button>
+          <button id="settings-button" class="button-quiet" type="button">Manage blockers</button>
           <div class="avatar" aria-label="Administrator">A</div>
         </div>
       </header>
       <main>
         <section id="overview">
-          <div class="page-heading">
+          <div class="page-heading" data-view="overview">
             <div><h1>Your time, in focus.</h1><p class="intro">A little more awareness. A little less autopilot.</p></div>
             <div id="today-date" class="date-pill"></div>
           </div>
@@ -259,7 +270,11 @@
             <p id="message" class="message" role="status" aria-live="polite"></p>
           </div>
           <div id="dashboard" hidden>
-            <div class="stat-grid" aria-label="Today's summary">
+            <div class="page-heading" data-view="devices" hidden><div><h1>Devices &amp; logs</h1><p class="intro">Inspect screen-time activity and trends for each device.</p></div></div>
+            <div class="page-heading" data-view="blockers" hidden><div><h1>Blockers</h1><p class="intro">Manage individual limits, grouped categories and focus schedules.</p></div></div>
+            <div class="page-heading" data-view="settings" hidden><div><h1>Settings</h1><p class="intro">Manage this dashboard's appearance and administrator session.</p></div></div>
+            <p id="dashboard-message" class="message" role="status" aria-live="polite"></p>
+            <div class="stat-grid" data-view="overview" aria-label="Today's summary">
               <article class="stat-card">
                 <div class="stat-icon" aria-hidden="true">◷</div>
                 <div><div class="stat-label">Active screen time</div><div id="stat-active" class="stat-value">0m</div></div>
@@ -273,7 +288,7 @@
                 <div><div class="stat-label">Connected devices</div><div id="stat-devices" class="stat-value">0</div></div>
               </article>
             </div>
-            <section class="panel" aria-labelledby="history-title" style="margin-bottom:18px">
+            <section class="panel" data-view="overview" aria-labelledby="history-title" style="margin-bottom:18px">
               <div class="panel-heading">
                 <h2 id="history-title">Usage history</h2>
                 <div class="topbar-actions">
@@ -289,26 +304,39 @@
               <div class="history-scroll"><div id="history-chart" class="history-chart"></div></div>
               <div id="history-apps" class="history-app-grid"></div>
             </section>
-            <p id="dashboard-message" class="message" role="status" aria-live="polite"></p>
-            <div class="content-grid">
-              <section class="panel section-anchor" aria-labelledby="usage-title">
+            <div class="content-grid" data-view="overview">
+              <section class="panel section-anchor" data-view="overview" aria-labelledby="usage-title">
                 <div class="panel-heading"><h2 id="usage-title">Today's app usage</h2><span class="panel-kicker">UTC · most used first</span></div>
                 <div id="usage-list" class="usage-list"></div>
               </section>
               <div class="right-column">
-                <section id="devices" class="panel section-anchor" aria-labelledby="devices-title">
-                  <div class="panel-heading"><h2 id="devices-title">Your devices</h2><span id="device-count" class="panel-kicker"></span></div>
+                <section id="devices" class="panel section-anchor" aria-labelledby="overview-devices-title">
+                  <div class="panel-heading"><h2 id="overview-devices-title">Your devices</h2><span id="device-count" class="panel-kicker"></span></div>
                   <div id="device-list" class="device-list"></div>
                 </section>
-                <section id="trackers" class="panel section-anchor" aria-labelledby="trackers-title">
+              </div>
+            </div>
+            <section id="page-blockers" data-view="blockers" hidden>
+              <div class="content-grid">
+                <div class="right-column">
+                <section id="trackers" class="panel section-anchor" data-view="blockers" aria-labelledby="trackers-title">
                   <div class="panel-heading"><h2 id="trackers-title">App limits</h2></div>
                   <div id="tracker-list" class="tracker-list"></div>
                 </section>
-                <section class="panel" aria-labelledby="schedule-title">
+                <section class="panel" data-view="blockers" aria-labelledby="categories-title">
+                  <div class="panel-heading"><h2 id="categories-title">Blocker categories</h2><span class="panel-kicker">Toggle groups; limits remain individual</span></div>
+                  <div id="category-list" class="tracker-list"></div>
+                  <form id="category-form" class="tracker-form">
+                    <label class="form-field">Category name<input name="name" placeholder="Social media" required maxlength="100"></label>
+                    <fieldset><legend>Include app &amp; website limits</legend><div id="category-tracker-options" class="device-options"></div></fieldset>
+                    <button class="button-primary" type="submit">Create category</button>
+                  </form>
+                </section>
+                <section class="panel" data-view="blockers" aria-labelledby="schedule-title">
                   <div class="panel-heading"><h2 id="schedule-title">Focus schedules</h2></div>
                   <div id="schedule-list" class="tracker-list"></div>
                 </section>
-                <section class="panel" aria-labelledby="create-title">
+                <section class="panel" data-view="blockers" aria-labelledby="create-title">
                   <div class="panel-heading"><h2 id="create-title">New app limit</h2></div>
                   <form id="tracker-form" class="tracker-form">
                     <label class="form-field">Limit name<input name="name" placeholder="Focused browsing" required maxlength="100"></label>
@@ -324,7 +352,7 @@
                     <button class="button-primary" type="submit">Create app limit</button>
                   </form>
                 </section>
-                <section class="panel" aria-labelledby="schedule-create-title">
+                <section class="panel" data-view="blockers" aria-labelledby="schedule-create-title">
                   <div class="panel-heading"><h2 id="schedule-create-title">New focus schedule</h2></div>
                   <form id="schedule-form" class="tracker-form">
                     <label class="form-field">Schedule name<input name="name" placeholder="Evening wind-down" required maxlength="100"></label>
@@ -348,6 +376,32 @@
                 </section>
               </div>
             </div>
+            </section>
+            <section id="page-devices" data-view="devices" hidden>
+              <div class="page-heading"><div><h1>Devices &amp; logs</h1><p class="intro">Inspect screen-time activity and trends per connected device.</p></div></div>
+              <section class="panel">
+                <div class="panel-heading"><h2>Connected devices</h2><span id="device-count-page" class="panel-kicker"></span></div>
+                <div id="device-list-page" class="device-list"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-heading"><h2>Device activity</h2><select id="device-log-selector" class="button-quiet" aria-label="Select device"></select></div>
+                <div class="stat-grid">
+                  <article class="stat-card"><div class="stat-icon">◷</div><div><div class="stat-label">Active time</div><div id="device-active" class="stat-value">0m</div></div></article>
+                  <article class="stat-card"><div class="stat-icon green">☼</div><div><div class="stat-label">Away</div><div id="device-afk" class="stat-value">0m</div></div></article>
+                  <article class="stat-card"><div class="stat-icon amber">▤</div><div><div class="stat-label">Sessions</div><div id="device-sessions" class="stat-value">0</div></div></article>
+                </div>
+                <div class="panel-heading"><h2>Daily activity</h2><select id="device-days" class="button-quiet" aria-label="Statistics period"><option value="7">7 days</option><option value="30" selected>30 days</option></select></div>
+                <div class="history-scroll"><div id="device-history-chart" class="history-chart"></div></div>
+                <div class="panel-heading"><h2>Recent sessions</h2><span class="panel-kicker">Latest 100 records</span></div>
+                <div id="device-log-list" class="device-list"></div>
+              </section>
+            </section>
+            <section id="page-settings" data-view="settings" hidden>
+              <div class="page-heading"><div><h1>Settings</h1><p class="intro">Manage this dashboard's appearance and administrator session.</p></div></div>
+              <section class="panel"><div class="panel-heading"><h2>Appearance</h2></div><p class="panel-kicker">Theme preference is stored in this browser.</p><button id="settings-theme-toggle" class="button-quiet" type="button">Toggle light / dark mode</button></section>
+              <section class="panel"><div class="panel-heading"><h2>Administrator session</h2></div><p class="panel-kicker">Disconnect to clear the admin token from this browser tab.</p><button id="signout-button" class="tracker-remove" type="button">Disconnect dashboard</button></section>
+              <section class="panel"><div class="panel-heading"><h2>Data export</h2></div><p class="panel-kicker">Download the last 30 days of usage records.</p><button id="settings-export-button" class="button-quiet" type="button">Export CSV</button></section>
+            </section>
           </div>
         </section>
       </main>
@@ -362,6 +416,9 @@
     const connectPanel = document.querySelector("#connect-panel");
     const dashboard = document.querySelector("#dashboard");
     const deviceNames = new Map();
+    let cachedDevices = [];
+    let cachedTrackers = [];
+    let categoriesCache = [];
     tokenInput.value = sessionStorage.getItem("adminToken") || "";
     updateThemeButton(initialTheme);
     document.querySelector("#today-date").textContent = new Intl.DateTimeFormat(undefined, {
@@ -390,17 +447,85 @@
       document.querySelector('meta[name="theme-color"]').content = dark ? "#11121a" : "#f5f6fa";
     }
 
-    document.querySelector("#theme-toggle").addEventListener("click", () => {
+    function toggleTheme() {
       const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       document.documentElement.dataset.theme = nextTheme;
       localStorage.setItem("timetrack-theme", nextTheme);
       updateThemeButton(nextTheme);
+    }
+
+    document.querySelector("#theme-toggle").addEventListener("click", toggleTheme);
+    document.querySelector("#settings-theme-toggle").addEventListener("click", toggleTheme);
+
+    const pageNames = {
+      overview: "Dashboard",
+      devices: "Devices & logs",
+      blockers: "Blockers",
+      settings: "Settings"
+    };
+
+    function setPage(page) {
+      const activePage = pageNames[page] ? page : "overview";
+      document.querySelectorAll("[data-view]").forEach(element => {
+        element.hidden = element.dataset.view !== activePage;
+      });
+      document.querySelectorAll(".nav-link[data-page]").forEach(link => {
+        const active = link.dataset.page === activePage;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+      document.querySelector("#page-title").textContent = pageNames[activePage];
+      if (activePage === "devices" && document.querySelector("#device-log-selector").value) {
+        loadDeviceActivity(document.querySelector("#device-log-selector").value);
+      }
+    }
+
+    document.querySelectorAll(".nav-link[data-page]").forEach(link => {
+      link.addEventListener("click", event => {
+        event.preventDefault();
+        const nextPage = link.dataset.page;
+        if (location.hash !== `#${nextPage}`) location.hash = nextPage;
+        setPage(nextPage);
+      });
     });
+    window.addEventListener("hashchange", () => setPage(location.hash.slice(1)));
 
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, char => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
       }[char]));
+    }
+
+    function safeIconUrl(value) {
+      if (!value) return "";
+      if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value)) return value;
+      try {
+        const url = new URL(value);
+        return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function appIconMarkup(iconUrl, label) {
+      const safeUrl = safeIconUrl(iconUrl);
+      if (safeUrl) {
+        return `<img class="app-logo" src="${escapeHtml(safeUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" crossorigin="anonymous">`;
+      }
+      return `<span class="app-avatar" aria-hidden="true">${escapeHtml((label || "?").slice(0, 1))}</span>`;
+    }
+
+    function removeBrokenIcons(root) {
+      root.querySelectorAll(".app-logo").forEach(image => {
+        image.addEventListener("error", () => {
+          const fallback = document.createElement("span");
+          fallback.className = "app-avatar";
+          fallback.setAttribute("aria-hidden", "true");
+          fallback.textContent = image.alt || "?";
+          image.replaceWith(fallback);
+        }, { once: true });
+      });
     }
 
     function formatDuration(seconds) {
@@ -424,25 +549,30 @@
       }
       document.querySelector("#usage-list").innerHTML = usage.map(item => {
         const share = activeTotal ? Math.max(2, Math.round(Number(item.seconds) / activeTotal * 100)) : 0;
-        const appName = item.app_id === "__afk__" ? "Away from keyboard" : item.app_id;
-        const appIcon = item.app_id === "__afk__" ? "z" : appName.slice(0, 1);
+        const appName = item.app_id === "__afk__" ? "Away from keyboard" : (item.display_name || item.app_id);
         return `<article class="usage-item">
-          <div class="usage-top"><span class="app-identity"><span class="app-avatar" aria-hidden="true">${escapeHtml(appIcon)}</span><span class="app-name" title="${escapeHtml(appName)}">${escapeHtml(appName)}</span></span><span class="usage-time">${formatDuration(item.seconds)}</span></div>
+          <div class="usage-top"><span class="app-identity">${appIconMarkup(item.icon_url, appName)}<span class="app-name" title="${escapeHtml(appName)}">${escapeHtml(appName)}</span></span><span class="usage-time">${formatDuration(item.seconds)}</span></div>
           <div class="meter" role="progressbar" aria-label="${escapeHtml(appName)} share of active time" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100"><div class="meter-fill" style="width:${share}%"></div></div>
           <div class="usage-caption"><span>${share}% of active time</span><span>${formatDuration(item.afk_seconds)} away</span></div>
         </article>`;
       }).join("");
+      removeBrokenIcons(document.querySelector("#usage-list"));
     }
 
     function renderDevices(devices) {
+      cachedDevices = devices;
       deviceNames.clear();
       for (const device of devices) deviceNames.set(device.id, device.name);
       document.querySelector("#stat-devices").textContent = String(devices.length);
       document.querySelector("#device-count").textContent = `${devices.length} total`;
-      if (!devices.length) {
-        setEmptyState("#device-list", "Pair a phone or computer to get started.");
-      } else {
-        document.querySelector("#device-list").innerHTML = devices.map(device => {
+      document.querySelector("#device-count-page").textContent = `${devices.length} total`;
+      const renderList = selector => {
+        const list = document.querySelector(selector);
+        if (!devices.length) {
+          list.innerHTML = '<div class="empty-state">Pair a phone or computer to get started.</div>';
+          return;
+        }
+        list.innerHTML = devices.map(device => {
           const seen = new Date(device.last_seen);
           const validSeen = Number.isFinite(seen.getTime());
           const online = validSeen && Date.now() - seen.getTime() < 3 * 60 * 1000;
@@ -458,6 +588,19 @@
             </div>
           </article>`;
         }).join("");
+      };
+      renderList("#device-list");
+      renderList("#device-list-page");
+      const selector = document.querySelector("#device-log-selector");
+      const previousDevice = selector.value;
+      selector.innerHTML = devices.map(device =>
+        `<option value="${escapeHtml(device.id)}">${escapeHtml(device.name)} · ${escapeHtml(device.platform)}</option>`
+      ).join("");
+      if (devices.some(device => device.id === previousDevice)) selector.value = previousDevice;
+      if (devices.length) loadDeviceActivity(selector.value);
+      else {
+        document.querySelector("#device-log-list").innerHTML = '<div class="empty-state">No device selected.</div>';
+        document.querySelector("#device-history-chart").replaceChildren();
       }
       const options = document.querySelector("#device-options");
       options.innerHTML = devices.map(device =>
@@ -469,25 +612,106 @@
     }
 
     function renderTrackers(trackers) {
+      cachedTrackers = trackers;
+      renderCategoryTrackerOptions();
       if (!trackers.length) {
         setEmptyState("#tracker-list", "No app limits yet. Create one below.");
         return;
       }
       document.querySelector("#tracker-list").innerHTML = trackers.map(tracker => {
         const devices = tracker.device_ids.map(id => deviceNames.get(id) || "Unknown device").join(", ");
+        const category = categoriesCache.find(item => item.id === tracker.category_id);
         const reminder = tracker.reminder_seconds
           ? ` · reminder at ${Math.floor(tracker.reminder_seconds / 60)} min`
           : "";
         return `<article class="tracker-item">
-          <div class="tracker-main"><div class="device-icon" aria-hidden="true">◷</div>
+          <div class="tracker-main">${appIconMarkup(tracker.icon_url, tracker.display_name || tracker.name)}
             <div><div class="tracker-name">${escapeHtml(tracker.name)}</div>
-            <div class="tracker-meta">${tracker.kind === "website" ? "Website" : "App"}: ${escapeHtml(tracker.app_id)} · ${escapeHtml(devices)}</div></div>
+            <div class="tracker-meta">${escapeHtml(tracker.display_name || tracker.app_id)} · ${tracker.kind === "website" ? "Website" : "App"}: ${escapeHtml(tracker.app_id)} · ${escapeHtml(devices)}${category ? ` · ${escapeHtml(category.name)}` : ""}${tracker.enabled && tracker.category_enabled ? "" : " · disabled"}</div></div>
           </div>
           <div><div class="tracker-limit">${Math.floor(tracker.daily_limit_seconds / 60)} min/day${escapeHtml(reminder)}</div>
             <button class="tracker-remove" type="button" data-delete="${escapeHtml(tracker.id)}" aria-label="Delete ${escapeHtml(tracker.name)}">Remove</button>
           </div>
         </article>`;
       }).join("");
+      removeBrokenIcons(document.querySelector("#tracker-list"));
+    }
+
+    function renderCategoryTrackerOptions() {
+      const options = document.querySelector("#category-tracker-options");
+      const eligibleTrackers = cachedTrackers;
+      options.innerHTML = eligibleTrackers.map(tracker =>
+        `<label class="device-option"><input type="checkbox" name="category_tracker_ids" value="${escapeHtml(tracker.id)}"> ${escapeHtml(tracker.name)} · ${tracker.kind === "website" ? "Website" : "App"}</label>`
+      ).join("") || '<span class="panel-kicker">Create an app or website limit first.</span>';
+    }
+
+    function renderCategories(categories) {
+      categoriesCache = categories;
+      const list = document.querySelector("#category-list");
+      if (!categories.length) {
+        list.innerHTML = '<div class="empty-state">No categories yet. Add limits to a category below.</div>';
+        return;
+      }
+      list.innerHTML = categories.map(category => {
+        const members = category.tracker_ids
+          .map(id => cachedTrackers.find(tracker => tracker.id === id)?.name)
+          .filter(Boolean);
+        return `<article class="tracker-item">
+          <div class="tracker-main"><div class="device-icon" aria-hidden="true">▦</div>
+            <div><div class="tracker-name">${escapeHtml(category.name)}</div>
+            <div class="tracker-meta">${members.length} limit${members.length === 1 ? "" : "s"} · ${escapeHtml(members.join(", "))}</div></div>
+          </div>
+          <div><button class="category-state ${category.enabled ? "" : "disabled"}" type="button" data-category-toggle="${escapeHtml(category.id)}" data-enabled="${category.enabled}">${category.enabled ? "Enabled" : "Disabled"}</button>
+            <button class="tracker-remove" type="button" data-category-delete="${escapeHtml(category.id)}" data-category-name="${escapeHtml(category.name)}">Remove</button></div>
+        </article>`;
+      }).join("");
+    }
+
+    function renderDeviceChart(days) {
+      const chart = document.querySelector("#device-history-chart");
+      chart.style.setProperty("--chart-columns", String(days.length));
+      const max = Math.max(1, ...days.map(day => Number(day.active_seconds)));
+      chart.innerHTML = days.map(day => {
+        const height = Math.round(Number(day.active_seconds) / max * 100);
+        const label = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" })
+          .format(new Date(`${day.day}T12:00:00Z`));
+        return `<div class="history-column" title="${escapeHtml(day.day)} · ${formatDuration(day.active_seconds)}">
+          <div class="history-bar-wrap"><div class="history-bar" style="height:${height}%"></div></div>
+          <span class="history-day">${escapeHtml(label)}</span>
+        </div>`;
+      }).join("");
+    }
+
+    async function loadDeviceActivity(deviceId) {
+      if (!deviceId) return;
+      try {
+        const days = document.querySelector("#device-days").value;
+        const [stats, logs] = await Promise.all([
+          api(`/api/admin/devices/${encodeURIComponent(deviceId)}/stats?days=${days}`),
+          api(`/api/admin/devices/${encodeURIComponent(deviceId)}/logs?limit=100`)
+        ]);
+        document.querySelector("#device-active").textContent = formatDuration(stats.active_seconds);
+        document.querySelector("#device-afk").textContent = formatDuration(stats.afk_seconds);
+        document.querySelector("#device-sessions").textContent = String(stats.session_count);
+        renderDeviceChart(stats.days);
+        const list = document.querySelector("#device-log-list");
+        list.innerHTML = logs.map(log => {
+          const title = log.display_name || log.app_id;
+          const date = new Date(log.started_at);
+          const timestamp = Number.isFinite(date.getTime()) ? date.toLocaleString() : log.started_at;
+          return `<article class="session-row">
+            <div class="session-main">${appIconMarkup(log.icon_url, title)}<div>
+              <div class="session-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+              <div class="session-meta">${escapeHtml(log.app_id)} · ${escapeHtml(timestamp)}${log.is_afk ? " · away" : ""}</div>
+            </div></div>
+            <span class="usage-time">${formatDuration(log.duration_seconds)}</span>
+          </article>`;
+        }).join("") || '<div class="empty-state">No activity recorded for this device yet.</div>';
+        removeBrokenIcons(list);
+      } catch (error) {
+        document.querySelector("#device-log-list").innerHTML =
+          `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+      }
     }
 
     function renderHistory(history) {
@@ -508,25 +732,29 @@
       const apps = document.querySelector("#history-apps");
       const topApps = history.apps.filter(app => app.app_id !== "__afk__").slice(0, 8);
       apps.innerHTML = topApps.map(app => `<div class="history-app">
-        <span class="history-app-name">${escapeHtml(app.app_id)}</span>
+        <span class="app-identity">${appIconMarkup(app.icon_url, app.display_name || app.app_id)}<span class="history-app-name">${escapeHtml(app.display_name || app.app_id)}</span></span>
         <span class="history-app-time">${formatDuration(app.active_seconds)}</span>
       </div>`).join("") || '<div class="empty-state">No app usage in this period yet.</div>';
+      removeBrokenIcons(apps);
     }
 
     async function refresh() {
       try {
         const days = document.querySelector("#history-range").value;
-        const [devices, trackers, schedules, usage, history] = await Promise.all([
+        const [devices, trackers, schedules, categories, usage, history] = await Promise.all([
           api("/api/admin/devices"),
           api("/api/admin/trackers"),
           api("/api/admin/schedules"),
+          api("/api/admin/categories"),
           api("/api/admin/summary"),
           api(`/api/admin/history?days=${days}`)
         ]);
+        categoriesCache = categories;
         renderUsage(usage);
         renderDevices(devices);
         renderTrackers(trackers);
         renderSchedules(schedules);
+        renderCategories(categories);
         renderHistory(history);
         connectPanel.hidden = true;
         dashboard.hidden = false;
@@ -534,6 +762,7 @@
         document.querySelector("#server-status").textContent = "Server connected";
         document.querySelector("#server-dot").classList.add("online");
         document.querySelector("#refresh-note").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+        setPage(location.hash.slice(1) || "overview");
       } catch (error) {
         dashboard.hidden = true;
         connectPanel.hidden = false;
@@ -596,7 +825,8 @@
         connectPanel.scrollIntoView({ behavior: "smooth" });
         tokenInput.focus();
       } else {
-        document.querySelector("#trackers").scrollIntoView({ behavior: "smooth" });
+        if (location.hash !== "#blockers") location.hash = "blockers";
+        setPage("blockers");
       }
     });
     document.querySelector("#tracker-form").addEventListener("submit", async event => {
@@ -652,6 +882,26 @@
         document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
+    document.querySelector("#category-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const tracker_ids = form.getAll("category_tracker_ids");
+      if (!tracker_ids.length) {
+        document.querySelector("#dashboard-message").textContent = "Select at least one app or website limit.";
+        return;
+      }
+      try {
+        await api("/api/admin/categories", {
+          method: "POST",
+          body: JSON.stringify({ name: form.get("name"), tracker_ids, enabled: true })
+        });
+        event.currentTarget.reset();
+        document.querySelector("#dashboard-message").textContent = "Blocker category created.";
+        await refresh();
+      } catch (error) {
+        document.querySelector("#dashboard-message").textContent = error.message;
+      }
+    });
     document.querySelector("#tracker-list").addEventListener("click", async event => {
       const id = event.target.dataset.delete;
       if (!id) return;
@@ -662,7 +912,7 @@
         document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
-    document.querySelector("#device-list").addEventListener("click", async event => {
+    async function handleDeviceRemove(event) {
       const button = event.target.closest("[data-delete-device]");
       if (!button) return;
       const deviceName = button.dataset.deviceName;
@@ -676,6 +926,29 @@
         await refresh();
       } catch (error) {
         button.disabled = false;
+        document.querySelector("#dashboard-message").textContent = error.message;
+      }
+    }
+    document.querySelector("#device-list").addEventListener("click", handleDeviceRemove);
+    document.querySelector("#device-list-page").addEventListener("click", handleDeviceRemove);
+    document.querySelector("#category-list").addEventListener("click", async event => {
+      const toggle = event.target.closest("[data-category-toggle]");
+      const remove = event.target.closest("[data-category-delete]");
+      try {
+        if (toggle) {
+          await api(`/api/admin/categories/${encodeURIComponent(toggle.dataset.categoryToggle)}/enabled`, {
+            method: "PATCH",
+            body: JSON.stringify({ enabled: toggle.dataset.enabled !== "true" })
+          });
+        } else if (remove) {
+          const categoryName = remove.dataset.categoryName;
+          if (!window.confirm(`Remove category "${categoryName}"? Its individual limits will remain active.`)) return;
+          await api(`/api/admin/categories/${encodeURIComponent(remove.dataset.categoryDelete)}`, { method: "DELETE" });
+        } else {
+          return;
+        }
+        await refresh();
+      } catch (error) {
         document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
@@ -692,6 +965,20 @@
     });
     document.querySelector("#history-range").addEventListener("change", refresh);
     document.querySelector("#export-button").addEventListener("click", exportCsv);
+    document.querySelector("#settings-export-button").addEventListener("click", exportCsv);
+    document.querySelector("#device-log-selector").addEventListener("change", event => loadDeviceActivity(event.target.value));
+    document.querySelector("#device-days").addEventListener("change", () => {
+      loadDeviceActivity(document.querySelector("#device-log-selector").value);
+    });
+    document.querySelector("#signout-button").addEventListener("click", () => {
+      sessionStorage.removeItem("adminToken");
+      tokenInput.value = "";
+      dashboard.hidden = true;
+      connectPanel.hidden = false;
+      message.textContent = "";
+      document.querySelector("#server-status").textContent = "Not connected";
+      document.querySelector("#server-dot").classList.remove("online");
+    });
 
     if (tokenInput.value) refresh();
     window.setInterval(() => {

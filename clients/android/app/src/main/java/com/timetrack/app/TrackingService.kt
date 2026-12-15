@@ -10,9 +10,14 @@ import android.app.usage.UsageStatsManager
 import android.view.accessibility.AccessibilityManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -32,6 +37,9 @@ class TrackingService : Service() {
     private val usage = mutableMapOf<String, Int>()
     private val pending = JSONArray()
     private var lastObservedPackage: String? = null
+    private val appMetadata = mutableMapOf<String, Pair<String, String?>>()
+    private var lastMetadataPackage: String? = null
+    private val lastMetadataAttempt = mutableMapOf<String, Long>()
 
     override fun onCreate() {
         super.onCreate()
@@ -77,6 +85,15 @@ class TrackingService : Service() {
             enforceLimits(packageName)
             val server = preferences.getString("server", null) ?: return
             val token = preferences.getString("device_token", null) ?: return
+            if (packageName != null &&
+                packageName != lastMetadataPackage &&
+                now - (lastMetadataAttempt[packageName] ?: 0L) >= 60_000
+            ) {
+                lastMetadataAttempt[packageName] = now
+                if (syncAppMetadata(packageName, server, token)) {
+                    lastMetadataPackage = packageName
+                }
+            }
             if (now - lastUpload >= 30_000 && pending.length() > 0) {
                 ApiClient.post("$server/api/usage", JSONObject().put("records", copyPending()), token)
                 pending.clear()
@@ -95,7 +112,8 @@ class TrackingService : Service() {
                             tracker.getString("app_id"),
                             tracker.getInt("daily_limit_seconds"),
                             tracker.getInt("used_seconds"),
-                            if (tracker.isNull("reminder_seconds")) null else tracker.getInt("reminder_seconds")
+                            if (tracker.isNull("reminder_seconds")) null else tracker.getInt("reminder_seconds"),
+                            tracker.optBoolean("enabled", true) && tracker.optBoolean("category_enabled", true)
                         )
                     }
                 val scheduleArray = config.getJSONArray("schedules")
@@ -154,13 +172,62 @@ class TrackingService : Service() {
 
     private fun addUsage(appId: String, seconds: Int, startedAt: Long, isAfk: Boolean = false) {
         if (!isAfk) usage[appId] = (usage[appId] ?: 0) + seconds
+        val metadata = if (isAfk) null else appMetadataFor(appId)
         pending.put(
             JSONObject()
                 .put("app_id", appId)
                 .put("started_at", Instant.ofEpochMilli(startedAt).toString())
                 .put("duration_seconds", seconds)
                 .put("is_afk", isAfk)
+                .apply { metadata?.let { put("display_name", it.first) } }
         )
+    }
+
+    private fun appMetadataFor(appId: String): Pair<String, String?> =
+        appMetadata.getOrPut(appId) {
+            try {
+                val info = packageManager.getApplicationInfo(appId, 0)
+                val label = packageManager.getApplicationLabel(info).toString()
+                val drawable = packageManager.getApplicationIcon(info)
+                label to drawableToDataUrl(drawable)
+            } catch (error: Exception) {
+                android.util.Log.w("Timetrack", "Could not read app metadata for $appId", error)
+                appId to null
+            }
+        }
+
+    private fun drawableToDataUrl(drawable: Drawable): String? {
+        return try {
+            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            val output = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            bitmap.recycle()
+            "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        } catch (error: Exception) {
+            android.util.Log.w("Timetrack", "Could not encode app icon", error)
+            null
+        }
+    }
+
+    private fun syncAppMetadata(appId: String, server: String, token: String): Boolean {
+        val metadata = appMetadataFor(appId)
+        try {
+            ApiClient.post(
+                "$server/api/metadata",
+                JSONObject()
+                    .put("app_id", appId)
+                    .put("display_name", metadata.first)
+                    .apply { metadata.second?.let { put("icon_url", it) } },
+                token
+            )
+            return true
+        } catch (error: Exception) {
+            android.util.Log.e("Timetrack", "App metadata sync failed for $appId", error)
+            return false
+        }
     }
 
     private fun enforceLimits(appId: String?) {
@@ -168,7 +235,7 @@ class TrackingService : Service() {
         if (appId != null) {
             val appUsage = usage[appId] ?: 0
             val today = java.time.LocalDate.now().toString()
-            trackers.filter { it.appId == appId }.forEach { tracker ->
+            trackers.filter { it.enabled && it.appId == appId }.forEach { tracker ->
                 val reminderSeconds = tracker.reminderSeconds ?: return@forEach
                 val reminderKey = "reminder_${tracker.id}_$today"
                 if (tracker.usedSeconds + appUsage >= reminderSeconds &&
@@ -180,7 +247,7 @@ class TrackingService : Service() {
             }
         }
         val blocked = trackers
-            .filter { it.usedSeconds + (usage[it.appId] ?: 0) >= it.limitSeconds }
+            .filter { it.enabled && it.usedSeconds + (usage[it.appId] ?: 0) >= it.limitSeconds }
             .map { it.appId }
             .toMutableSet()
         val currentTime = java.time.LocalTime.now()
@@ -251,7 +318,8 @@ class TrackingService : Service() {
         val appId: String,
         val limitSeconds: Int,
         val usedSeconds: Int,
-        val reminderSeconds: Int?
+        val reminderSeconds: Int?,
+        val enabled: Boolean
     )
 
     private data class FocusSchedule(

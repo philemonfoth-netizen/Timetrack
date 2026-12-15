@@ -174,3 +174,50 @@ def test_website_trackers_are_not_treated_as_app_limits(monkeypatch, tmp_path):
     client.enforce_limits("example.com", 123, "window-1")
 
     assert overlays == []
+
+
+def test_app_limits_can_be_disabled_by_category(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    overlays = []
+    client.show_overlay = overlays.append
+    client.config = {"trackers": [{
+        "id": "tracker-1",
+        "name": "Browser",
+        "kind": "app",
+        "app_id": "firefox",
+        "used_seconds": 3600,
+        "daily_limit_seconds": 3600,
+        "enabled": True,
+        "category_enabled": False,
+    }], "schedules": []}
+
+    client.enforce_limits("firefox", 123, "window-1")
+
+    assert overlays == []
+
+
+def test_window_title_is_used_for_usage_label(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("KDE_SESSION_VERSION", "6")
+    monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/kdotool" if command == "kdotool" else None)
+    monkeypatch.setattr(client, "run", lambda command: "Project plan — Mozilla Firefox")
+
+    assert client.window_display_name("firefox", "window-id") == "Project plan — Mozilla Firefox"

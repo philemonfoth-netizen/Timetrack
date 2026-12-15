@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import configparser
 import json
 import logging
 import os
@@ -138,6 +140,8 @@ class Client:
         self.pending: list[dict[str, Any]] = []
         self.config: dict[str, Any] = {"trackers": []}
         self.current_app: str | None = None
+        self.current_display_name: str | None = None
+        self.current_icon_url: str | None = None
         self.current_started = datetime.now(timezone.utc)
         self.current_afk = False
         self.local_usage: dict[str, int] = {}
@@ -316,6 +320,88 @@ class Client:
             raise RuntimeError("xprop is required for X11 tracking; install the x11-utils package")
         return self.focused_x11_window()
 
+    def window_display_name(self, app_id: str | None, window_id: str | None) -> str | None:
+        if not app_id or not window_id:
+            return app_id
+        if is_wayland_session():
+            desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+            if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or "hyprland" in desktop:
+                output = self.run(["hyprctl", "activewindow", "-j"])
+                if output:
+                    try:
+                        title = json.loads(output).get("title")
+                        return title.strip() if isinstance(title, str) and title.strip() else app_id
+                    except (json.JSONDecodeError, AttributeError):
+                        LOG.warning("Could not read the active window title from hyprctl")
+            elif os.environ.get("SWAYSOCK") or "sway" in desktop:
+                output = self.run(["swaymsg", "-t", "get_tree", "-r"])
+                if output:
+                    try:
+                        window = self.find_sway_window(json.loads(output))
+                        title = window.get("name") if window else None
+                        return title.strip() if isinstance(title, str) and title.strip() else app_id
+                    except (json.JSONDecodeError, AttributeError):
+                        LOG.warning("Could not read the active window title from swaymsg")
+            elif shutil.which("kdotool") and (
+                os.environ.get("KDE_SESSION_VERSION") or "kde" in desktop
+            ):
+                title = self.run(["kdotool", "getwindowname", window_id])
+                return title or app_id
+        else:
+            output = self.run(["xprop", "-id", window_id, "_NET_WM_NAME"])
+            if output:
+                match = re.search(r'_NET_WM_NAME\(UTF8_STRING\) = "([^"]*)"', output)
+                if match and match.group(1).strip():
+                    return match.group(1).strip()
+        return app_id
+
+    @staticmethod
+    def application_icon_url(app_id: str | None) -> str | None:
+        if not app_id:
+            return None
+        app_key = app_id.rsplit(".", 1)[-1].lower()
+        desktop_names = {f"{app_id}.desktop", f"{app_key}.desktop"}
+        desktop_dirs = (
+            Path.home() / ".local/share/applications",
+            Path("/usr/local/share/applications"),
+            Path("/usr/share/applications"),
+        )
+        icon_name = None
+        for directory in desktop_dirs:
+            for desktop_name in desktop_names:
+                candidate = directory / desktop_name
+                if candidate.is_file():
+                    parser = configparser.ConfigParser(interpolation=None)
+                    try:
+                        parser.read(candidate, encoding="utf-8")
+                        icon_name = parser.get("Desktop Entry", "Icon", fallback=None)
+                    except (configparser.Error, OSError):
+                        LOG.warning("Could not read desktop entry %s", candidate)
+                    break
+            if icon_name:
+                break
+        if not icon_name:
+            icon_name = app_key
+        icon_path = Path(icon_name).expanduser()
+        candidates = [icon_path] if icon_path.is_absolute() else []
+        if not icon_path.suffix:
+            candidates.extend(
+                Path(f"/usr/share/icons/hicolor/{size}/apps/{icon_name}.png")
+                for size in ("256x256", "128x128", "64x64", "48x48", "32x32", "24x24")
+            )
+            candidates.extend(
+                (Path("/usr/share/pixmaps") / f"{icon_name}{suffix}")
+                for suffix in (".png", ".PNG")
+            )
+        for candidate in candidates:
+            try:
+                if candidate.is_file() and candidate.suffix.lower() == ".png" and candidate.stat().st_size <= 120_000:
+                    encoded = base64.b64encode(candidate.read_bytes()).decode("ascii")
+                    return f"data:image/png;base64,{encoded}"
+            except OSError as error:
+                LOG.warning("Could not read application icon %s: %s", candidate, error)
+        return None
+
     def is_afk(self) -> bool:
         if not is_wayland_session():
             idle = self.run(["xprintidle"])
@@ -343,6 +429,8 @@ class Client:
                 "started_at": self.current_started.isoformat(),
                 "duration_seconds": seconds,
                 "is_afk": self.current_afk,
+                "display_name": self.current_display_name,
+                "icon_url": self.current_icon_url,
             }
         )
         if not self.current_afk:
@@ -355,7 +443,12 @@ class Client:
         today = datetime.now().date().isoformat()
         usage = int(self.local_usage.get(app_id, 0))
         for tracker in self.config.get("trackers", []):
-            if tracker.get("kind", "app") != "app" or tracker["app_id"] != app_id:
+            if (
+                tracker.get("kind", "app") != "app"
+                or not tracker.get("enabled", True)
+                or not tracker.get("category_enabled", True)
+                or tracker["app_id"] != app_id
+            ):
                 continue
             used = int(tracker["used_seconds"]) + usage
             reminder_seconds = tracker.get("reminder_seconds")
@@ -465,11 +558,18 @@ class Client:
         while True:
             now = datetime.now(timezone.utc)
             app_id, pid, window_id = self.focused_window()
+            display_name = self.window_display_name(app_id, window_id)
+            icon_url = self.application_icon_url(app_id) if app_id != self.current_app else self.current_icon_url
             afk = self.is_afk()
-            app_id = AFK_APP_ID if afk else app_id
-            if app_id != self.current_app or afk != self.current_afk:
+            if afk:
+                app_id = AFK_APP_ID
+                display_name = None
+                icon_url = None
+            if app_id != self.current_app or display_name != self.current_display_name or afk != self.current_afk:
                 self.close_interval(now)
                 self.current_app = app_id
+                self.current_display_name = display_name
+                self.current_icon_url = icon_url
                 self.current_afk = afk
                 self.current_started = now
             if not afk:

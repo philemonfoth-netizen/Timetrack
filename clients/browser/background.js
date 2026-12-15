@@ -33,7 +33,7 @@ async function api(path, options = {}) {
 async function pairBrowser(payload) {
   let serverUrl;
   try {
-    const parsedUrl = new URL(payload.serverUrl);
+    const parsedUrl = new URL(payload.serverUrl.trim());
     if (!["http:", "https:"].includes(parsedUrl.protocol)) {
       throw new Error("Use an http:// or https:// server URL.");
     }
@@ -84,11 +84,30 @@ function hostnameFromUrl(url) {
   }
 }
 
-async function activeTabDomain() {
+async function activeTabInfo() {
   const focusedWindow = await chrome.windows.getLastFocused();
   if (!focusedWindow.focused) return null;
   const tabs = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
-  return tabs.length ? hostnameFromUrl(tabs[0].url || "") : null;
+  const tab = tabs[0];
+  const domain = tab ? hostnameFromUrl(tab.url || "") : null;
+  if (!domain) return null;
+  const rawIconUrl = tab.favIconUrl || "";
+  let iconUrl = null;
+  if (rawIconUrl.length <= 200000 && rawIconUrl.startsWith("data:image/png;base64,")) {
+    iconUrl = rawIconUrl;
+  } else if (rawIconUrl.length <= 200000) {
+    try {
+      const parsedIconUrl = new URL(rawIconUrl);
+      if (["http:", "https:"].includes(parsedIconUrl.protocol)) iconUrl = parsedIconUrl.href;
+    } catch {
+      // Some browser-internal favicon URLs are not available to the dashboard.
+    }
+  }
+  return {
+    domain,
+    displayName: tab.title?.trim() || domain,
+    iconUrl
+  };
 }
 
 function currentIso(startedAt) {
@@ -105,7 +124,9 @@ async function saveElapsed() {
   const record = {
     app_id: `website:${current.domain}`,
     started_at: currentIso(current.startedAt),
-    duration_seconds: seconds
+    duration_seconds: seconds,
+    display_name: current.displayName,
+    icon_url: current.iconUrl
   };
   const pendingRecords = [...(stored.pendingRecords || []), record];
   const localUsage = { ...(stored.localUsage || {}) };
@@ -140,7 +161,7 @@ async function refreshConfig() {
 
 function domainLimitReached(domain, config, localUsage) {
   return (config?.trackers || []).some((tracker) => {
-    if (tracker.kind !== "website") return false;
+    if (tracker.kind !== "website" || !tracker.enabled || !tracker.category_enabled) return false;
     const matches = domain === tracker.app_id || domain.endsWith(`.${tracker.app_id}`);
     const localSeconds = Object.entries(localUsage)
       .filter(([usedDomain]) => usedDomain === tracker.app_id || usedDomain.endsWith(`.${tracker.app_id}`))
@@ -212,11 +233,25 @@ async function applyToCurrentTab(config) {
 async function transition() {
   if (!(await credentials())) return;
   await saveElapsed();
-  const domain = await activeTabDomain();
+  const tabInfo = await activeTabInfo();
   const now = Date.now();
   await chrome.storage.local.set({
-    current: domain ? { domain, startedAt: now, focused: true } : null
+    current: tabInfo ? { ...tabInfo, startedAt: now, focused: true } : null
   });
+  if (tabInfo) {
+    try {
+      await api("/api/metadata", {
+        method: "POST",
+        body: JSON.stringify({
+          app_id: `website:${tabInfo.domain}`,
+          display_name: tabInfo.displayName,
+          icon_url: tabInfo.iconUrl
+        })
+      });
+    } catch (error) {
+      console.error("Could not update website title and icon:", error);
+    }
+  }
   const config = await refreshConfig();
   const local = await chrome.storage.local.get("localUsage");
   const focusedWindow = await chrome.windows.getLastFocused();

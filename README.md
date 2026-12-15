@@ -109,6 +109,17 @@ Usage is accumulated for the current UTC day across assigned devices; AFK
 intervals do not count toward limits. A tracker with no assigned devices is
 inactive.
 
+The dashboard has separate Dashboard, Devices & logs, Blockers, and Settings
+pages. Device details include recent sessions and daily active/AFK statistics
+for 7 or 30 days. Linux reports the active window title and a discovered PNG
+application icon; Android reports the app label and icon; browser tracking
+reports the active tab title and favicon. Older records without metadata fall
+back to the application ID or website hostname.
+
+Create blocker categories from existing app and website limits to toggle those
+limits together. A disabled category pauses enforcement on every assigned
+device; the members' individual daily usage and limits remain separate.
+
 Remove a device from the dashboard's Devices section to revoke its device
 token. This permanently deletes that device's usage history and removes its
 tracker and focus-schedule assignments. If you remove a desktop that is still
