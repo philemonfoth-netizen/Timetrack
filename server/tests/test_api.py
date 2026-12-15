@@ -118,6 +118,69 @@ def test_tracker_is_device_scoped_and_afk_is_excluded(tmp_path, monkeypatch):
         ).status_code == 204
 
 
+def test_admin_can_update_tracker_limit_and_device_assignment(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
+    with TestClient(main.app) as client:
+        first = register_device(client, "phone", "android")
+        second = register_device(client, "desktop", "linux-wayland")
+        tracker = client.post(
+            "/api/admin/trackers",
+            headers=ADMIN,
+            json={
+                "name": "Browser",
+                "app_id": "firefox",
+                "daily_limit_minutes": 30,
+                "reminder_minutes": 20,
+                "device_ids": [first["device_id"]],
+            },
+        )
+        tracker_id = tracker.json()["id"]
+        category = client.post(
+            "/api/admin/categories",
+            headers=ADMIN,
+            json={"name": "Focus", "tracker_ids": [tracker_id]},
+        )
+        updated = client.put(
+            f"/api/admin/trackers/{tracker_id}",
+            headers=ADMIN,
+            json={
+                "name": "Work browser",
+                "kind": "app",
+                "app_id": "firefox",
+                "daily_limit_minutes": 45,
+                "reminder_minutes": None,
+                "device_ids": [second["device_id"]],
+            },
+        )
+        assert updated.status_code == 200
+        assert updated.json() == {"id": tracker_id}
+        tracker_list = client.get("/api/admin/trackers", headers=ADMIN).json()
+        assert tracker_list[0]["name"] == "Work browser"
+        assert tracker_list[0]["daily_limit_seconds"] == 2700
+        assert tracker_list[0]["reminder_seconds"] is None
+        assert tracker_list[0]["device_ids"] == [second["device_id"]]
+        assert tracker_list[0]["category_id"] == category.json()["id"]
+        assert client.get(
+            "/api/client/config",
+            headers={"Authorization": f"Bearer {first['device_token']}"},
+        ).json()["trackers"] == []
+        second_config = client.get(
+            "/api/client/config",
+            headers={"Authorization": f"Bearer {second['device_token']}"},
+        ).json()
+        assert second_config["trackers"][0]["daily_limit_seconds"] == 2700
+        assert client.put(
+            "/api/admin/trackers/missing",
+            headers=ADMIN,
+            json={
+                "name": "Missing",
+                "app_id": "missing",
+                "daily_limit_minutes": 10,
+                "device_ids": [second["device_id"]],
+            },
+        ).status_code == 404
+
+
 def test_device_logs_stats_metadata_and_category_toggle(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
     with TestClient(main.app) as client:

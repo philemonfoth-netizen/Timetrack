@@ -783,6 +783,35 @@ def create_tracker(payload: TrackerInput) -> dict[str, str]:
     return {"id": tracker_id}
 
 
+@app.put("/api/admin/trackers/{tracker_id}", dependencies=[Depends(require_admin)])
+def update_tracker(tracker_id: str, payload: TrackerInput) -> dict[str, str]:
+    with connect() as db:
+        if db.execute("SELECT 1 FROM trackers WHERE id = ?", (tracker_id,)).fetchone() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tracker not found")
+        known_devices = valid_device_ids(db, payload.device_ids)
+        if known_devices != set(payload.device_ids):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unknown device selected")
+        db.execute(
+            """UPDATE trackers
+               SET name = ?, kind = ?, app_id = ?, daily_limit_seconds = ?, reminder_seconds = ?
+               WHERE id = ?""",
+            (
+                payload.name.strip(),
+                payload.kind,
+                payload.app_id.strip(),
+                payload.daily_limit_minutes * 60,
+                payload.reminder_minutes * 60 if payload.reminder_minutes else None,
+                tracker_id,
+            ),
+        )
+        db.execute("DELETE FROM tracker_devices WHERE tracker_id = ?", (tracker_id,))
+        db.executemany(
+            "INSERT INTO tracker_devices(tracker_id, device_id) VALUES (?, ?)",
+            [(tracker_id, device_id) for device_id in payload.device_ids],
+        )
+    return {"id": tracker_id}
+
+
 @app.get("/api/admin/categories", dependencies=[Depends(require_admin)])
 def list_categories() -> list[dict[str, object]]:
     with connect() as db:

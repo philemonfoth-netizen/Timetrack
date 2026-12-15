@@ -72,10 +72,12 @@ the window class reported by `kdotool` on KDE. Sway and Hyprland close the
 active window when its limit is reached; X11 and KDE use best-effort process
 termination, which may close other windows belonging to that process and
 cannot prevent the app from being restarted. AFK timing uses `xprintidle` on
-X11; on Wayland it falls back to the session manager's `IdleHint` when
-available, which may use the compositor's own idle threshold rather than
-`--afk-minutes`. Wayland compositors do not share a standard active-window or
-idle-time protocol, so support depends on the compositor utility above.
+X11 and the configured `--afk-minutes` threshold. GNOME Wayland uses Mutter's
+idle-time service and KDE Wayland uses the desktop screensaver idle-time
+service when `gdbus` is installed; both honor the configured threshold. Other
+Wayland desktops fall back to the session manager's `IdleHint`, which may use
+the compositor's own threshold. The client logs a warning if it cannot find
+an idle-time source.
 
 When an app limit or focus schedule is reached, the Linux client also shows a
 full-screen blocking overlay. It uses Tk from the system Python; on
@@ -92,9 +94,10 @@ optimization from stopping the tracking service if reliable background
 tracking is needed.
 
 The Android client uses package names as app identifiers. It tracks active
-screen usage while the display is on; screen-off intervals and five minutes
-without observed accessibility interaction are reported as AFK when the
-Accessibility service is enabled. When a limit is reached, the enabled
+screen usage while the display is on; screen-off intervals are AFK. On Android
+10 and newer, the client also uses app user-interaction events, and the
+Accessibility service captures touch, gesture, click, and scroll activity for
+a five-minute idle threshold. When a limit is reached, the enabled
 Accessibility service displays a blocking overlay over the app, with an action
 to return to the home screen. Android may restrict background services
 depending on vendor and battery settings.
@@ -102,7 +105,9 @@ depending on vendor and battery settings.
 ## Trackers and device assignment
 
 Create an app or website tracker in the dashboard with an application
-identifier or website hostname and a daily limit in minutes. Website trackers
+identifier or website hostname and a daily limit in minutes. Use **Edit** on
+any existing tracker to change its name, app/domain, daily limit, reminder, or
+device assignments without losing its category. Website trackers
 include subdomains (for example, `example.com` also tracks
 `video.example.com`). Select one or more registered devices to assign it to.
 Usage is accumulated for the current UTC day across assigned devices; AFK
@@ -151,8 +156,9 @@ extension background script. If Firefox reports that it is upgrading the
 local `http://` address to HTTPS, add that LAN server address as an exception
 in Firefox's HTTPS-Only Mode settings, then retry pairing.
 
-The dashboard also provides 1-, 7-, and 30-day usage history, an app breakdown,
-and CSV export. A tracker can send one reminder per day after its configured
+The dashboard also provides a 1-, 7-, and 30-day daily trend chart for active
+screen time and AFK time, an app breakdown, and CSV export. A tracker can send
+one reminder per day after its configured
 usage threshold. Focus schedules block selected apps on selected devices
 during recurring weekday/time windows, interpreted in each device's local
 time zone. Schedule times may cross midnight.

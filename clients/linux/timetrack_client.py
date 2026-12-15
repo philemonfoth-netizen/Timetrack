@@ -154,6 +154,7 @@ class Client:
         self.overlay: DesktopOverlay | None = None
         self.overlay_reason: str | None = None
         self.overlay_disabled = False
+        self.afk_detection_warning_sent = False
 
     def read_saved_token(self) -> str | None:
         try:
@@ -402,21 +403,65 @@ class Client:
                 LOG.warning("Could not read application icon %s: %s", candidate, error)
         return None
 
+    def wayland_idle_seconds(self) -> float | None:
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+        providers: list[tuple[str, str, str, bool]] = []
+        if "gnome" in desktop:
+            providers.append((
+                "org.gnome.Mutter.IdleMonitor",
+                "/org/gnome/Mutter/IdleMonitor/Core",
+                "org.gnome.Mutter.IdleMonitor.GetIdletime",
+                True,
+            ))
+        if "kde" in desktop or os.environ.get("KDE_SESSION_VERSION"):
+            providers.append((
+                "org.freedesktop.ScreenSaver",
+                "/ScreenSaver",
+                "org.freedesktop.ScreenSaver.GetSessionIdleTime",
+                False,
+            ))
+
+        for destination, path, method, milliseconds in providers:
+            if not shutil.which("gdbus"):
+                break
+            output = self.run([
+                "gdbus", "call", "--session", "--dest", destination,
+                "--object-path", path, "--method", method,
+            ])
+            if output is None:
+                continue
+            match = re.search(r"\((?:u?int(?:32|64)\s+)?(\d+),?\)", output)
+            if not match:
+                LOG.warning("Could not parse idle time returned by %s", destination)
+                continue
+            idle = int(match.group(1))
+            return idle / 1000 if milliseconds else float(idle)
+        return None
+
     def is_afk(self) -> bool:
         if not is_wayland_session():
             idle = self.run(["xprintidle"])
-            if idle is None:
-                return False
-            try:
-                return int(idle) >= self.afk_threshold * 1000
-            except ValueError:
-                LOG.warning("Could not parse xprintidle output")
-            return False
+            if idle is not None:
+                try:
+                    return int(idle) >= self.afk_threshold * 1000
+                except ValueError:
+                    LOG.warning("Could not parse xprintidle output")
+        else:
+            idle_seconds = self.wayland_idle_seconds()
+            if idle_seconds is not None:
+                return idle_seconds >= self.afk_threshold
 
         session_id = os.environ.get("XDG_SESSION_ID")
         if session_id and shutil.which("loginctl"):
             idle_hint = self.run(["loginctl", "show-session", session_id, "-p", "IdleHint", "--value"])
-            return idle_hint is not None and idle_hint.lower() == "yes"
+            if idle_hint is not None:
+                return idle_hint.lower() == "yes"
+        if not self.afk_detection_warning_sent:
+            LOG.warning(
+                "No supported desktop idle-time source is available; install xprintidle on X11 "
+                "or use GNOME/KDE idle monitoring on Wayland. AFK time may be underreported."
+            )
+            self.afk_detection_warning_sent = True
         return False
 
     def close_interval(self, now: datetime) -> None:

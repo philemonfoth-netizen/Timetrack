@@ -65,12 +65,17 @@ class TrackingService : Service() {
             if (preferences.getString("limit_day", null) != utcDay) {
                 preferences.edit().putString("limit_day", utcDay).putStringSet("blocked_apps", emptySet()).apply()
             }
+            val observedPackage = foregroundApp(now, preferences)
             val screenOn = isScreenOn()
             val accessibilityEnabled = isBlockingAccessibilityEnabled()
+            if (!preferences.contains("last_interaction")) {
+                preferences.edit().putLong("last_interaction", now).apply()
+            }
             val lastInteraction = preferences.getLong("last_interaction", now)
-            val afk = !screenOn || (accessibilityEnabled && now - lastInteraction >= 5 * 60 * 1000)
-            val packageName = if (!afk) foregroundApp(now) else null
-            val seconds = ((now - lastSample) / 1000).toInt().coerceIn(0, 10)
+            val hasIdleSignal = accessibilityEnabled || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            val afk = !screenOn || (hasIdleSignal && now - lastInteraction >= 5 * 60 * 1000)
+            val packageName = if (!afk) observedPackage else null
+            val seconds = ((now - lastSample) / 1000).coerceIn(0, 86_400).toInt()
             val oldPackage = foregroundPackage
             if (oldPackage != null && oldPackage != packageName && seconds > 0) {
                 addUsage(oldPackage, seconds, lastSample)
@@ -138,13 +143,21 @@ class TrackingService : Service() {
         }
     }
 
-    private fun foregroundApp(now: Long): String? {
+    private fun foregroundApp(now: Long, preferences: android.content.SharedPreferences): String? {
         val manager = getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager
         val events = manager.queryEvents(lastUsageEventQuery, now)
         val event = UsageEvents.Event()
         var top = lastObservedPackage
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                event.eventType == UsageEvents.Event.USER_INTERACTION
+            ) {
+                val lastInteraction = preferences.getLong("last_interaction", 0L)
+                if (event.timeStamp > lastInteraction) {
+                    preferences.edit().putLong("last_interaction", event.timeStamp).apply()
+                }
+            }
             if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
                 (Build.VERSION.SDK_INT >= 29 && event.eventType == UsageEvents.Event.ACTIVITY_RESUMED)
             ) {

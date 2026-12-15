@@ -115,6 +115,51 @@ def test_wayland_afk_uses_session_idle_hint(monkeypatch, tmp_path):
     assert calls == [["loginctl", "show-session", "3", "-p", "IdleHint", "--value"]]
 
 
+def test_gnome_wayland_afk_uses_idle_milliseconds_and_configured_threshold(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/gdbus" if command == "gdbus" else None)
+    calls = []
+
+    def run(command):
+        calls.append(command)
+        return "(uint64 300001,)"
+
+    monkeypatch.setattr(client, "run", run)
+    assert client.is_afk()
+    assert calls == [[
+        "gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor",
+        "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
+        "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime",
+    ]]
+
+
+def test_kde_wayland_afk_respects_configured_idle_threshold(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/gdbus" if command == "gdbus" else None)
+    monkeypatch.setattr(client, "run", lambda command: "(uint32 299,)")
+    assert not client.is_afk()
+
+
 def test_focus_schedule_handles_normal_and_overnight_windows():
     weekday_evening = {"days": [0], "start_time": "22:00", "end_time": "23:00"}
     assert Client.schedule_is_active(weekday_evening, datetime(2026, 12, 14, 22, 30))

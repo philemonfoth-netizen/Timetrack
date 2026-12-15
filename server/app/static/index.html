@@ -107,6 +107,7 @@
     }
     .button-primary:hover { transform: translateY(-1px); background: #5952c5; }
     .button-quiet { padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 600; }
+    .form-actions { display: flex; align-items: center; gap: 8px; }
     .message { min-height: 18px; margin: 10px 0 0; color: #b24c58; font-size: 12px; }
     .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 20px; }
     .stat-card, .panel { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
@@ -138,6 +139,17 @@
     .history-bar { width: 100%; min-height: 3px; border-radius: 7px; background: linear-gradient(180deg, #9f98ff, #6b63dc); }
     .history-day { color: var(--muted); font-size: 9px; white-space: nowrap; }
     .history-total { color: var(--muted); font-size: 11px; }
+    .history-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+    .history-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .history-legend-mark { width: 9px; height: 9px; border-radius: 50%; background: #6b63dc; }
+    .history-legend-mark.afk { background: #e2a444; }
+    .trend-chart { display: block; width: 100%; min-width: 680px; height: auto; overflow: visible; }
+    .trend-grid { stroke: var(--line); stroke-width: 1; }
+    .trend-axis-label, .trend-day-label { fill: var(--muted); font: 10px "DM Sans", sans-serif; }
+    .trend-line { fill: none; stroke: #6b63dc; stroke-linecap: round; stroke-linejoin: round; stroke-width: 3; }
+    .trend-line.afk { stroke: #e2a444; stroke-width: 2.5; }
+    .trend-point { fill: var(--surface); stroke: #6b63dc; stroke-width: 2.5; }
+    .trend-point.afk { stroke: #e2a444; }
     .history-app-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
     .history-app { display: flex; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid var(--soft-line); border-radius: 9px; }
     .history-app-name { overflow: hidden; color: var(--text-strong); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
@@ -163,6 +175,9 @@
     .tracker-item { align-items: flex-start; }
     .tracker-limit { flex: 0 0 auto; color: var(--text); font-size: 11px; font-weight: 700; }
     .tracker-remove, .device-remove { flex: 0 0 auto; padding: 5px 8px; border: 0; border-radius: 7px; background: #fff0f0; color: #b55760; font-size: 10px; font-weight: 700; cursor: pointer; }
+    .tracker-actions { display: grid; justify-items: end; gap: 8px; }
+    .tracker-buttons { display: flex; gap: 6px; }
+    .tracker-edit { flex: 0 0 auto; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 10px; font-weight: 700; cursor: pointer; }
     .tracker-form { display: grid; gap: 12px; }
     .form-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
     .form-field input { font-size: 12px; }
@@ -302,6 +317,10 @@
                 </div>
               </div>
               <div class="history-scroll"><div id="history-chart" class="history-chart"></div></div>
+              <div class="history-legend" aria-label="Chart legend">
+                <span class="history-legend-item"><span class="history-legend-mark"></span>Active screen time</span>
+                <span class="history-legend-item"><span class="history-legend-mark afk"></span>Time away (AFK)</span>
+              </div>
               <div id="history-apps" class="history-app-grid"></div>
             </section>
             <div class="content-grid" data-view="overview">
@@ -349,7 +368,10 @@
                     <div class="form-field">
                       <div class="form-field">Applies to<fieldset><legend>Devices</legend><div id="device-options" class="device-options"></div></fieldset></div>
                     </div>
-                    <button class="button-primary" type="submit">Create app limit</button>
+                    <div class="form-actions">
+                      <button id="tracker-submit" class="button-primary" type="submit">Create app limit</button>
+                      <button id="tracker-cancel" class="button-quiet" type="button" hidden>Cancel edit</button>
+                    </div>
                   </form>
                 </section>
                 <section class="panel" data-view="blockers" aria-labelledby="schedule-create-title">
@@ -419,6 +441,7 @@
     let cachedDevices = [];
     let cachedTrackers = [];
     let categoriesCache = [];
+    let editingTrackerId = null;
     tokenInput.value = sessionStorage.getItem("adminToken") || "";
     updateThemeButton(initialTheme);
     document.querySelector("#today-date").textContent = new Intl.DateTimeFormat(undefined, {
@@ -629,12 +652,48 @@
             <div><div class="tracker-name">${escapeHtml(tracker.name)}</div>
             <div class="tracker-meta">${escapeHtml(tracker.display_name || tracker.app_id)} · ${tracker.kind === "website" ? "Website" : "App"}: ${escapeHtml(tracker.app_id)} · ${escapeHtml(devices)}${category ? ` · ${escapeHtml(category.name)}` : ""}${tracker.enabled && tracker.category_enabled ? "" : " · disabled"}</div></div>
           </div>
-          <div><div class="tracker-limit">${Math.floor(tracker.daily_limit_seconds / 60)} min/day${escapeHtml(reminder)}</div>
-            <button class="tracker-remove" type="button" data-delete="${escapeHtml(tracker.id)}" aria-label="Delete ${escapeHtml(tracker.name)}">Remove</button>
+          <div class="tracker-actions"><div class="tracker-limit">${Math.floor(tracker.daily_limit_seconds / 60)} min/day${escapeHtml(reminder)}</div>
+            <div class="tracker-buttons">
+              <button class="tracker-edit" type="button" data-edit="${escapeHtml(tracker.id)}">Edit</button>
+              <button class="tracker-remove" type="button" data-delete="${escapeHtml(tracker.id)}" aria-label="Delete ${escapeHtml(tracker.name)}">Remove</button>
+            </div>
           </div>
         </article>`;
       }).join("");
       removeBrokenIcons(document.querySelector("#tracker-list"));
+    }
+
+    function resetTrackerForm() {
+      const form = document.querySelector("#tracker-form");
+      editingTrackerId = null;
+      form.reset();
+      form.querySelectorAll('[name="device_ids"]').forEach(input => { input.checked = false; });
+      document.querySelector("#create-title").textContent = "New app limit";
+      document.querySelector("#tracker-submit").textContent = "Create app limit";
+      document.querySelector("#tracker-cancel").hidden = true;
+      document.querySelector("#tracker-kind").dispatchEvent(new Event("change"));
+    }
+
+    function editTracker(trackerId) {
+      const tracker = cachedTrackers.find(item => item.id === trackerId);
+      if (!tracker) return;
+      const form = document.querySelector("#tracker-form");
+      editingTrackerId = tracker.id;
+      form.elements.name.value = tracker.name;
+      form.elements.kind.value = tracker.kind;
+      form.elements.app_id.value = tracker.app_id;
+      form.elements.daily_limit_minutes.value = Math.floor(tracker.daily_limit_seconds / 60);
+      form.elements.reminder_minutes.value = tracker.reminder_seconds
+        ? Math.floor(tracker.reminder_seconds / 60)
+        : "";
+      form.querySelectorAll('[name="device_ids"]').forEach(input => {
+        input.checked = tracker.device_ids.includes(input.value);
+      });
+      document.querySelector("#create-title").textContent = "Edit limit";
+      document.querySelector("#tracker-submit").textContent = "Save changes";
+      document.querySelector("#tracker-cancel").hidden = false;
+      document.querySelector("#tracker-kind").dispatchEvent(new Event("change"));
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
     function renderCategoryTrackerOptions() {
@@ -717,18 +776,49 @@
     function renderHistory(history) {
       document.querySelector("#history-total").textContent =
         `${formatDuration(history.total_active_seconds)} active · ${formatDuration(history.total_afk_seconds)} away`;
-      const max = Math.max(1, ...history.days.map(day => Number(day.active_seconds)));
+      const days = history.days;
+      const max = Math.max(
+        60,
+        ...days.flatMap(day => [Number(day.active_seconds), Number(day.afk_seconds)])
+      );
+      const width = Math.max(760, days.length * 38);
+      const height = 250;
+      const padding = { top: 16, right: 16, bottom: 38, left: 52 };
+      const plotWidth = width - padding.left - padding.right;
+      const plotHeight = height - padding.top - padding.bottom;
+      const x = index => padding.left + (days.length > 1 ? index * plotWidth / (days.length - 1) : plotWidth / 2);
+      const y = seconds => padding.top + plotHeight - Number(seconds) / max * plotHeight;
+      const activePoints = days.map((day, index) => `${x(index)},${y(day.active_seconds)}`).join(" ");
+      const afkPoints = days.map((day, index) => `${x(index)},${y(day.afk_seconds)}`).join(" ");
+      const ticks = 4;
       const chart = document.querySelector("#history-chart");
-      chart.style.setProperty("--chart-columns", String(history.days.length));
-      chart.innerHTML = history.days.map(day => {
-        const height = Math.round(Number(day.active_seconds) / max * 100);
-        const label = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" })
-          .format(new Date(`${day.day}T12:00:00Z`));
-        return `<div class="history-column" title="${escapeHtml(day.day)} · ${formatDuration(day.active_seconds)}">
-          <div class="history-bar-wrap"><div class="history-bar" style="height:${height}%" aria-label="${formatDuration(day.active_seconds)}"></div></div>
-          <span class="history-day">${escapeHtml(label)}</span>
-        </div>`;
+      const grid = Array.from({ length: ticks + 1 }, (_, index) => {
+        const value = max * (ticks - index) / ticks;
+        const lineY = padding.top + plotHeight * index / ticks;
+        return `<line class="trend-grid" x1="${padding.left}" y1="${lineY}" x2="${width - padding.right}" y2="${lineY}"></line>
+          <text class="trend-axis-label" x="${padding.left - 8}" y="${lineY + 3}" text-anchor="end">${escapeHtml(formatDuration(value))}</text>`;
       }).join("");
+      const dateLabels = days.map((day, index) => {
+        const labelStep = Math.max(1, Math.ceil(days.length / 8));
+        if (index % labelStep !== 0 && index !== days.length - 1) return "";
+        const date = new Date(`${day.day}T12:00:00Z`);
+        const label = new Intl.DateTimeFormat(undefined, {
+          month: "short", day: "numeric", timeZone: "UTC"
+        }).format(date);
+        return `<text class="trend-day-label" x="${x(index)}" y="${height - 12}" text-anchor="middle"><title>${escapeHtml(day.day)}</title>${escapeHtml(label)}</text>`;
+      }).join("");
+      const activeDots = days.map((day, index) =>
+        `<circle class="trend-point" cx="${x(index)}" cy="${y(day.active_seconds)}" r="4"><title>${escapeHtml(day.day)} · Active ${formatDuration(day.active_seconds)}</title></circle>`
+      ).join("");
+      const afkDots = days.map((day, index) =>
+        `<circle class="trend-point afk" cx="${x(index)}" cy="${y(day.afk_seconds)}" r="4"><title>${escapeHtml(day.day)} · Away ${formatDuration(day.afk_seconds)}</title></circle>`
+      ).join("");
+      chart.innerHTML = `<svg class="trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Daily active screen time and time away for the selected history period">
+        ${grid}
+        <polyline class="trend-line" points="${activePoints}"></polyline>
+        <polyline class="trend-line afk" points="${afkPoints}"></polyline>
+        ${activeDots}${afkDots}${dateLabels}
+      </svg>`;
       const apps = document.querySelector("#history-apps");
       const topApps = history.apps.filter(app => app.app_id !== "__afk__").slice(0, 8);
       apps.innerHTML = topApps.map(app => `<div class="history-app">
@@ -840,22 +930,30 @@
         return;
       }
       try {
-        await api("/api/admin/trackers", { method: "POST", body: JSON.stringify({
+        const payload = {
           name: form.get("name"), kind: form.get("kind"), app_id: form.get("app_id"),
           daily_limit_minutes: Number(form.get("daily_limit_minutes")),
           reminder_minutes: form.get("reminder_minutes") ? Number(form.get("reminder_minutes")) : null,
           device_ids
-        }) });
-        formElement.reset();
-        document.querySelector("#dashboard-message").textContent = "App limit created.";
+        };
+        const path = editingTrackerId
+          ? `/api/admin/trackers/${encodeURIComponent(editingTrackerId)}`
+          : "/api/admin/trackers";
+        await api(path, { method: editingTrackerId ? "PUT" : "POST", body: JSON.stringify(payload) });
+        const wasEditing = Boolean(editingTrackerId);
+        resetTrackerForm();
+        document.querySelector("#dashboard-message").textContent = wasEditing ? "Limit updated." : "App limit created.";
         await refresh();
       } catch (error) {
         document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
+    document.querySelector("#tracker-cancel").addEventListener("click", resetTrackerForm);
     document.querySelector("#tracker-kind").addEventListener("change", event => {
       const website = event.target.value === "website";
-      document.querySelector("#create-title").textContent = website ? "New website limit" : "New app limit";
+      document.querySelector("#create-title").textContent = editingTrackerId
+        ? "Edit limit"
+        : website ? "New website limit" : "New app limit";
       document.querySelector("#tracker-subject-label").textContent = website ? "Website domain" : "App ID";
       document.querySelector("#tracker-subject").placeholder = website ? "example.com (includes subdomains)" : "firefox or com.example.app";
     });
@@ -903,10 +1001,15 @@
       }
     });
     document.querySelector("#tracker-list").addEventListener("click", async event => {
-      const id = event.target.dataset.delete;
-      if (!id) return;
+      const edit = event.target.closest("[data-edit]");
+      if (edit) {
+        editTracker(edit.dataset.edit);
+        return;
+      }
+      const remove = event.target.closest("[data-delete]");
+      if (!remove) return;
       try {
-        await api(`/api/admin/trackers/${encodeURIComponent(id)}`, { method: "DELETE" });
+        await api(`/api/admin/trackers/${encodeURIComponent(remove.dataset.delete)}`, { method: "DELETE" });
         await refresh();
       } catch (error) {
         document.querySelector("#dashboard-message").textContent = error.message;
