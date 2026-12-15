@@ -25,8 +25,11 @@ upgrading or moving the server.
 
 ## Linux client (X11 and Wayland)
 
-The client detects the active compositor. On X11 it uses `xprop` and
-`xprintidle`. On Wayland, it reads the compositor's active-window API:
+The client detects the active compositor. On X11 it uses `xprop`; `xprintidle`
+or, as a fallback, `xssstate` reads the X server's idle counter. Both mouse
+movement/clicks and keyboard activity reset that counter; Timetrack stores
+only the idle duration and does not record input events or key contents. On
+Wayland, it reads the compositor's active-window API:
 
 - KDE Plasma: install `kdotool` (the client calls `getactivewindow`,
   `getwindowclassname`, and `getwindowpid`).
@@ -71,11 +74,13 @@ the lower-case first `WM_CLASS` value on X11, the app ID on Sway/Hyprland, or
 the window class reported by `kdotool` on KDE. Sway and Hyprland close the
 active window when its limit is reached; X11 and KDE use best-effort process
 termination, which may close other windows belonging to that process and
-cannot prevent the app from being restarted. AFK timing uses `xprintidle` on
-X11 and the configured `--afk-minutes` threshold. GNOME Wayland uses Mutter's
-idle-time service and KDE Wayland uses the desktop screensaver idle-time
-service when `gdbus` is installed; both honor the configured threshold. Other
-Wayland desktops fall back to the session manager's `IdleHint`, which may use
+cannot prevent the app from being restarted. AFK timing uses the configured
+`--afk-minutes` threshold. Install `xprintidle` (recommended) or `xssstate` on
+X11; both report time since mouse or keyboard activity. GNOME Wayland uses
+Mutter's idle-time service and KDE Wayland uses the desktop screensaver
+idle-time service when `gdbus` is installed; both reset on mouse or keyboard
+activity and honor the configured threshold. Other Wayland desktops fall back
+to the session manager's `IdleHint`, which may use
 the compositor's own threshold. The client logs a warning if it cannot find
 an idle-time source.
 

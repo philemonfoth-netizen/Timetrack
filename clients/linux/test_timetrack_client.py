@@ -115,6 +115,50 @@ def test_wayland_afk_uses_session_idle_hint(monkeypatch, tmp_path):
     assert calls == [["loginctl", "show-session", "3", "-p", "IdleHint", "--value"]]
 
 
+def test_x11_idle_time_counts_mouse_and_keyboard_activity(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/xprintidle" if command == "xprintidle" else None)
+    outputs = iter(("299000", "300000"))
+    monkeypatch.setattr(client, "run", lambda command: next(outputs))
+
+    assert not client.is_afk()
+    assert client.is_afk()
+
+
+def test_xssstate_is_used_when_xprintidle_is_missing(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/xssstate" if command == "xssstate" else None)
+    calls = []
+
+    def run(command):
+        calls.append(command)
+        return "300001"
+
+    monkeypatch.setattr(client, "run", run)
+    assert client.is_afk()
+    assert calls == [["xssstate", "-i"]]
+
+
 def test_gnome_wayland_afk_uses_idle_milliseconds_and_configured_threshold(monkeypatch, tmp_path):
     client = Client(argparse.Namespace(
         server="http://localhost:8000",

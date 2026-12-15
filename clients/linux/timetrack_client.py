@@ -438,14 +438,24 @@ class Client:
             return idle / 1000 if milliseconds else float(idle)
         return None
 
+    def x11_idle_seconds(self) -> float | None:
+        for command, args in (("xprintidle", []), ("xssstate", ["-i"])):
+            if not shutil.which(command):
+                continue
+            output = self.run([command, *args])
+            if output is None:
+                continue
+            try:
+                return int(output) / 1000
+            except ValueError:
+                LOG.warning("Could not parse idle time returned by %s", command)
+        return None
+
     def is_afk(self) -> bool:
         if not is_wayland_session():
-            idle = self.run(["xprintidle"])
-            if idle is not None:
-                try:
-                    return int(idle) >= self.afk_threshold * 1000
-                except ValueError:
-                    LOG.warning("Could not parse xprintidle output")
+            idle_seconds = self.x11_idle_seconds()
+            if idle_seconds is not None:
+                return idle_seconds >= self.afk_threshold
         else:
             idle_seconds = self.wayland_idle_seconds()
             if idle_seconds is not None:
@@ -458,8 +468,8 @@ class Client:
                 return idle_hint.lower() == "yes"
         if not self.afk_detection_warning_sent:
             LOG.warning(
-                "No supported desktop idle-time source is available; install xprintidle on X11 "
-                "or use GNOME/KDE idle monitoring on Wayland. AFK time may be underreported."
+                "No supported desktop idle-time source is available; install xprintidle or xssstate "
+                "on X11, or use GNOME/KDE idle monitoring on Wayland. AFK time may be underreported."
             )
             self.afk_detection_warning_sent = True
         return False
