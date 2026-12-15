@@ -1,5 +1,6 @@
 import argparse
 import json
+from datetime import datetime
 
 from timetrack_client import Client, parse_hyprland_window, parse_sway_window
 
@@ -112,3 +113,64 @@ def test_wayland_afk_uses_session_idle_hint(monkeypatch, tmp_path):
     monkeypatch.setattr(client, "run", run)
     assert client.is_afk()
     assert calls == [["loginctl", "show-session", "3", "-p", "IdleHint", "--value"]]
+
+
+def test_focus_schedule_handles_normal_and_overnight_windows():
+    weekday_evening = {"days": [0], "start_time": "22:00", "end_time": "23:00"}
+    assert Client.schedule_is_active(weekday_evening, datetime(2026, 12, 14, 22, 30))
+    assert not Client.schedule_is_active(weekday_evening, datetime(2026, 12, 14, 23, 0))
+    overnight = {"days": [0], "start_time": "22:00", "end_time": "07:00"}
+    assert Client.schedule_is_active(overnight, datetime(2026, 12, 14, 23, 0))
+    assert Client.schedule_is_active(overnight, datetime(2026, 12, 15, 6, 59))
+    assert not Client.schedule_is_active(overnight, datetime(2026, 12, 15, 7, 0))
+
+
+def test_tracker_reminder_fires_once_at_usage_threshold(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    notifications = []
+    client.notify = lambda title, body: notifications.append((title, body))
+    client.config = {"trackers": [{
+        "id": "tracker-1",
+        "name": "Browser",
+        "app_id": "firefox",
+        "used_seconds": 600,
+        "daily_limit_seconds": 3600,
+        "reminder_seconds": 600,
+    }], "schedules": []}
+    client.enforce_limits("firefox", None, None)
+    client.enforce_limits("firefox", None, None)
+    assert len(notifications) == 1
+
+
+def test_website_trackers_are_not_treated_as_app_limits(monkeypatch, tmp_path):
+    client = Client(argparse.Namespace(
+        server="http://localhost:8000",
+        name="desktop",
+        pairing_token=None,
+        device_token=None,
+        token_file=str(tmp_path / "token"),
+        afk_minutes=5,
+        interval=2,
+    ))
+    overlays = []
+    client.show_overlay = overlays.append
+    client.config = {"trackers": [{
+        "id": "website-tracker",
+        "name": "Example",
+        "kind": "website",
+        "app_id": "example.com",
+        "used_seconds": 3600,
+        "daily_limit_seconds": 3600,
+    }], "schedules": []}
+
+    client.enforce_limits("example.com", 123, "window-1")
+
+    assert overlays == []

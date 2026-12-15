@@ -1,0 +1,210 @@
+const ALARM_NAME = "timetrack-minute";
+let operationQueue = Promise.resolve();
+
+function serialize(operation) {
+  operationQueue = operationQueue.then(operation).catch((error) => {
+    console.error("Timetrack browser client failed:", error);
+  });
+  return operationQueue;
+}
+
+async function credentials() {
+  const state = await chrome.storage.local.get(["serverUrl", "deviceToken"]);
+  return state.serverUrl && state.deviceToken ? state : null;
+}
+
+async function api(path, options = {}) {
+  const auth = await credentials();
+  if (!auth) throw new Error("Pair this browser with a Timetrack server first.");
+  const response = await fetch(`${auth.serverUrl}${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${auth.deviceToken}`,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers
+    }
+  });
+  if (!response.ok) {
+    throw new Error(`${path} returned HTTP ${response.status}: ${await response.text()}`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function hostnameFromUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.hostname.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function activeTabDomain() {
+  const focusedWindow = await chrome.windows.getLastFocused();
+  if (!focusedWindow.focused) return null;
+  const tabs = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
+  return tabs.length ? hostnameFromUrl(tabs[0].url || "") : null;
+}
+
+function currentIso(startedAt) {
+  return new Date(startedAt).toISOString();
+}
+
+async function saveElapsed() {
+  const stored = await chrome.storage.local.get(["current", "pendingRecords", "localUsage"]);
+  const current = stored.current;
+  const now = Date.now();
+  if (!current?.domain || !current.focused) return;
+  const seconds = Math.floor((now - current.startedAt) / 1000);
+  if (seconds < 1) return;
+  const record = {
+    app_id: `website:${current.domain}`,
+    started_at: currentIso(current.startedAt),
+    duration_seconds: seconds
+  };
+  const pendingRecords = [...(stored.pendingRecords || []), record];
+  const localUsage = { ...(stored.localUsage || {}) };
+  localUsage[current.domain] = (localUsage[current.domain] || 0) + seconds;
+  await chrome.storage.local.set({
+    pendingRecords,
+    localUsage,
+    current: { ...current, startedAt: current.startedAt + seconds * 1000 }
+  });
+}
+
+async function flushRecords() {
+  let { pendingRecords = [] } = await chrome.storage.local.get("pendingRecords");
+  if (!pendingRecords.length) return;
+  while (pendingRecords.length) {
+    const batch = pendingRecords.slice(0, 100);
+    await api("/api/usage", {
+      method: "POST",
+      body: JSON.stringify({ records: batch })
+    });
+    pendingRecords = pendingRecords.slice(batch.length);
+    await chrome.storage.local.set({ pendingRecords });
+  }
+  await chrome.storage.local.set({ localUsage: {} });
+}
+
+async function refreshConfig() {
+  const config = await api("/api/client/config");
+  await chrome.storage.local.set({ config });
+  return config;
+}
+
+function domainLimitReached(domain, config, localUsage) {
+  return (config?.trackers || []).some((tracker) => {
+    if (tracker.kind !== "website") return false;
+    const matches = domain === tracker.app_id || domain.endsWith(`.${tracker.app_id}`);
+    const localSeconds = Object.entries(localUsage)
+      .filter(([usedDomain]) => usedDomain === tracker.app_id || usedDomain.endsWith(`.${tracker.app_id}`))
+      .reduce((total, [, seconds]) => total + seconds, 0);
+    return matches && tracker.used_seconds + localSeconds >= tracker.daily_limit_seconds;
+  });
+}
+
+async function applyToTab(tabId, domain, config, localUsage) {
+  if (!domain) return;
+  const isBlocked = domainLimitReached(domain, config, localUsage);
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (blocked) => {
+        const existing = document.getElementById("timetrack-blocking-overlay");
+        if (!blocked) {
+          existing?.remove();
+          return;
+        }
+        if (existing) return;
+        const overlay = document.createElement("div");
+        overlay.id = "timetrack-blocking-overlay";
+        Object.assign(overlay.style, {
+          position: "fixed", inset: "0", zIndex: "2147483647", display: "grid",
+          placeItems: "center", background: "rgba(15,16,25,.96)", color: "#f2f0ff",
+          font: "16px system-ui,sans-serif", textAlign: "center", padding: "24px"
+        });
+        const card = document.createElement("div");
+        Object.assign(card.style, {
+          maxWidth: "480px", padding: "44px", borderRadius: "20px", background: "#242536",
+          boxShadow: "0 24px 80px rgba(0,0,0,.4)"
+        });
+        const title = document.createElement("h1");
+        title.textContent = "Time is up";
+        title.style.fontSize = "30px";
+        const detail = document.createElement("p");
+        detail.textContent = `${location.hostname} has reached its Timetrack limit.`;
+        detail.style.color = "#c5c3d6";
+        const button = document.createElement("button");
+        button.textContent = "Leave website";
+        Object.assign(button.style, {
+          border: "0", borderRadius: "8px", padding: "12px 20px", color: "white",
+          background: "#6b63dc", font: "inherit", cursor: "pointer", marginTop: "16px"
+        });
+        button.addEventListener("click", () => location.replace("about:blank"));
+        card.append(title, detail, button);
+        overlay.append(card);
+        document.documentElement.append(overlay);
+      },
+      args: [isBlocked]
+    });
+  } catch (error) {
+    if (!/No tab with id|Cannot access contents of url|Cannot access a chrome:\/\//i.test(error.message)) {
+      console.error("Could not update website blocking overlay:", error);
+    }
+  }
+}
+
+async function applyToCurrentTab(config) {
+  const focusedWindow = await chrome.windows.getLastFocused();
+  if (!focusedWindow.focused) return;
+  const tabs = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
+  if (!tabs[0]?.id) return;
+  const local = await chrome.storage.local.get("localUsage");
+  await applyToTab(tabs[0].id, hostnameFromUrl(tabs[0].url || ""), config, local.localUsage || {});
+}
+
+async function transition() {
+  await saveElapsed();
+  const domain = await activeTabDomain();
+  const now = Date.now();
+  await chrome.storage.local.set({
+    current: domain ? { domain, startedAt: now, focused: true } : null
+  });
+  const config = await refreshConfig();
+  const local = await chrome.storage.local.get("localUsage");
+  const focusedWindow = await chrome.windows.getLastFocused();
+  if (focusedWindow.focused) {
+    const tabs = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
+    if (tabs[0]?.id) await applyToTab(tabs[0].id, domain, config, local.localUsage || {});
+  }
+}
+
+async function tick() {
+  await saveElapsed();
+  await flushRecords();
+  const config = await refreshConfig();
+  const local = await chrome.storage.local.get("localUsage");
+  await applyToCurrentTab(config, local.localUsage || {});
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create(ALARM_NAME, { periodInMinutes: 1 });
+  serialize(transition);
+});
+chrome.runtime.onStartup.addListener(() => serialize(transition));
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "refresh") serialize(transition);
+});
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM_NAME) serialize(tick);
+});
+chrome.tabs.onActivated.addListener(() => serialize(transition));
+chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+  if (tab.active && (changeInfo.url || changeInfo.status === "complete")) serialize(transition);
+});
+chrome.windows.onFocusChanged.addListener(() => serialize(transition));
+chrome.tabs.onRemoved.addListener(() => serialize(transition));
+
+chrome.alarms.create(ALARM_NAME, { periodInMinutes: 1 });
+serialize(transition);

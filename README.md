@@ -54,6 +54,12 @@ available, which may use the compositor's own idle threshold rather than
 `--afk-minutes`. Wayland compositors do not share a standard active-window or
 idle-time protocol, so support depends on the compositor utility above.
 
+When an app limit or focus schedule is reached, the Linux client also shows a
+full-screen blocking overlay. It uses Tk from the system Python; on
+Debian-based systems, install it with `sudo apt install python3-tk`. The
+overlay is best-effort and can be dismissed; the client continues closing the
+blocked app window/process when the desktop permits it.
+
 ## Android client
 
 Open `clients/android` in Android Studio and install the app on the device.
@@ -65,16 +71,53 @@ tracking is needed.
 The Android client uses package names as app identifiers. It tracks active
 screen usage while the display is on; screen-off intervals and five minutes
 without observed accessibility interaction are reported as AFK when the
-Accessibility service is enabled. Accessibility-based blocking returns to the
-home screen when a blocked app is opened. Android may restrict background
-services depending on vendor and battery settings.
+Accessibility service is enabled. When a limit is reached, the enabled
+Accessibility service displays a blocking overlay over the app, with an action
+to return to the home screen. Android may restrict background services
+depending on vendor and battery settings.
 
 ## Trackers and device assignment
 
-Create a tracker in the dashboard with an application identifier and a daily
-limit in minutes. Select one or more registered devices to assign it to. Usage
-is accumulated for the current UTC day across assigned devices; AFK intervals
-do not count toward limits. A tracker with no assigned devices is inactive.
+Create an app or website tracker in the dashboard with an application
+identifier or website hostname and a daily limit in minutes. Website trackers
+include subdomains (for example, `example.com` also tracks
+`video.example.com`). Select one or more registered devices to assign it to.
+Usage is accumulated for the current UTC day across assigned devices; AFK
+intervals do not count toward limits. A tracker with no assigned devices is
+inactive.
+
+### Browser extension for website tracking
+
+The browser extension records the active HTTP/HTTPS tab while the browser
+window is focused. It pairs as its own device, so website trackers must be
+assigned to that browser device in the dashboard. It checks limits and updates
+the blocking overlay once per minute; browser background scheduling can delay
+checks. Internal browser pages (such as settings and
+extension stores) cannot be tracked or blocked. Only hostnames are recorded;
+URL paths, query strings, and page contents are not collected.
+
+For Chromium, load `clients/browser` as an unpacked extension from
+`chrome://extensions` → Developer mode → Load unpacked. For Firefox 128+, first
+run `python3 clients/browser/package_firefox.py`, then open `about:debugging` →
+This Firefox → Load Temporary Add-on and select
+`clients/browser/firefox-build/manifest.json`. Firefox uses a separate MV3
+background-script manifest because it does not support extension service
+workers. Open the extension's options, enter the server URL, a device name, and
+the pairing token. Then assign website trackers to the new Browser device in
+the dashboard. The extension requires permission to read tab URLs and inject a
+blocking overlay on websites. Its device token is stored in browser extension
+storage; do not share the browser profile.
+
+The dashboard also provides 1-, 7-, and 30-day usage history, an app breakdown,
+and CSV export. A tracker can send one reminder per day after its configured
+usage threshold. Focus schedules block selected apps on selected devices
+during recurring weekday/time windows, interpreted in each device's local
+time zone. Schedule times may cross midnight.
+
+Linux reminders use the desktop notification service (`notify-send`); install
+`libnotify-bin` on Debian-based desktops. Android reminders use system
+notifications. Scheduled blocking requires the Linux client or the Android
+Accessibility blocker to be running/enabled.
 
 The server API is intentionally small and documented by its OpenAPI page at
 `/docs`. This initial version is designed for a trusted private network; put it
@@ -82,3 +125,6 @@ behind HTTPS before exposing it beyond that network.
 
 Run backend tests from `server/` with `pip install -r requirements-dev.txt`
 followed by `pytest`.
+
+Widgets and a separate mobile sleep-mode UI are not included yet; schedules
+can be used to configure overnight app blocks.

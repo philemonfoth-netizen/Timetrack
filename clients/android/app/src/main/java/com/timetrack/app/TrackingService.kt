@@ -28,6 +28,7 @@ class TrackingService : Service() {
     private var lastConfig = 0L
     private var lastUsageEventQuery = System.currentTimeMillis() - 86_400_000L
     private var trackers = emptyList<Tracker>()
+    private var schedules = emptyList<FocusSchedule>()
     private val usage = mutableMapOf<String, Int>()
     private val pending = JSONArray()
     private var lastObservedPackage: String? = null
@@ -73,7 +74,7 @@ class TrackingService : Service() {
             foregroundPackage = packageName
             lastSample = now
 
-            if (packageName != null) enforceLimits(packageName)
+            enforceLimits(packageName)
             val server = preferences.getString("server", null) ?: return
             val token = preferences.getString("device_token", null) ?: return
             if (now - lastUpload >= 30_000 && pending.length() > 0) {
@@ -84,12 +85,31 @@ class TrackingService : Service() {
             if (now - lastConfig >= 60_000) {
                 val config = ApiClient.get("$server/api/client/config", token)
                 val array = config.getJSONArray("trackers")
-                trackers = (0 until array.length()).map { index ->
-                    val tracker = array.getJSONObject(index)
-                    Tracker(
-                        tracker.getString("app_id"),
-                        tracker.getInt("daily_limit_seconds"),
-                        tracker.getInt("used_seconds")
+                trackers = (0 until array.length())
+                    .map { index -> array.getJSONObject(index) }
+                    .filter { tracker -> tracker.optString("kind", "app") == "app" }
+                    .map { tracker ->
+                        Tracker(
+                            tracker.getString("id"),
+                            tracker.getString("name"),
+                            tracker.getString("app_id"),
+                            tracker.getInt("daily_limit_seconds"),
+                            tracker.getInt("used_seconds"),
+                            if (tracker.isNull("reminder_seconds")) null else tracker.getInt("reminder_seconds")
+                        )
+                    }
+                val scheduleArray = config.getJSONArray("schedules")
+                schedules = (0 until scheduleArray.length()).map { index ->
+                    val schedule = scheduleArray.getJSONObject(index)
+                    val appIds = schedule.getJSONArray("app_ids")
+                    val days = schedule.getJSONArray("days")
+                    FocusSchedule(
+                        schedule.getString("id"),
+                        schedule.getString("name"),
+                        (0 until appIds.length()).map { appIds.getString(it) }.toSet(),
+                        (0 until days.length()).map { days.getInt(it) }.toSet(),
+                        java.time.LocalTime.parse(schedule.getString("start_time")),
+                        java.time.LocalTime.parse(schedule.getString("end_time"))
                     )
                 }
                 lastConfig = now
@@ -143,15 +163,62 @@ class TrackingService : Service() {
         )
     }
 
-    private fun enforceLimits(appId: String) {
-        val matchingTrackers = trackers.filter { it.appId == appId }
-        if (matchingTrackers.isEmpty()) return
-        val appUsage = usage[appId] ?: 0
-        if (matchingTrackers.none { it.usedSeconds + appUsage >= it.limitSeconds }) return
+    private fun enforceLimits(appId: String?) {
         val preferences = getSharedPreferences("timetrack", Context.MODE_PRIVATE)
-        val blocked = preferences.getStringSet("blocked_apps", emptySet()).orEmpty().toMutableSet()
-        blocked.add(appId)
+        if (appId != null) {
+            val appUsage = usage[appId] ?: 0
+            val today = java.time.LocalDate.now().toString()
+            trackers.filter { it.appId == appId }.forEach { tracker ->
+                val reminderSeconds = tracker.reminderSeconds ?: return@forEach
+                val reminderKey = "reminder_${tracker.id}_$today"
+                if (tracker.usedSeconds + appUsage >= reminderSeconds &&
+                    !preferences.getBoolean(reminderKey, false)
+                ) {
+                    showReminder(tracker, reminderSeconds)
+                    preferences.edit().putBoolean(reminderKey, true).apply()
+                }
+            }
+        }
+        val blocked = trackers
+            .filter { it.usedSeconds + (usage[it.appId] ?: 0) >= it.limitSeconds }
+            .map { it.appId }
+            .toMutableSet()
+        val currentTime = java.time.LocalTime.now()
+        schedules.filter { schedule ->
+            schedule.appIds.any { scheduleIsActive(schedule, it, currentTime) }
+        }.forEach { schedule -> blocked.addAll(schedule.appIds) }
         preferences.edit().putStringSet("blocked_apps", blocked).apply()
+    }
+
+    private fun scheduleIsActive(
+        schedule: FocusSchedule,
+        appId: String,
+        currentTime: java.time.LocalTime
+    ): Boolean {
+        if (appId !in schedule.appIds) return false
+        val today = java.time.LocalDate.now().dayOfWeek.value - 1
+        val start = schedule.startTime
+        val end = schedule.endTime
+        return if (start < end) {
+            today in schedule.days && !currentTime.isBefore(start) && currentTime.isBefore(end)
+        } else if (!currentTime.isBefore(start)) {
+            today in schedule.days
+        } else {
+            ((today + 6) % 7) in schedule.days && currentTime.isBefore(end)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showReminder(tracker: Tracker, reminderSeconds: Int) {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "reminders")
+        else Notification.Builder(this)
+        val notification = builder
+            .setContentTitle("Time to take a break")
+            .setContentText("${tracker.name}: ${tracker.appId} has reached ${reminderSeconds / 60} minutes today.")
+            .setSmallIcon(android.R.drawable.ic_menu_recent_history)
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(tracker.id.hashCode(), notification)
     }
 
     private fun copyPending(): JSONArray {
@@ -163,7 +230,8 @@ class TrackingService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel("tracking", "Timetrack", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val reminders = NotificationChannel("reminders", "Usage reminders", NotificationManager.IMPORTANCE_DEFAULT)
+            getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, reminders))
         }
     }
 
@@ -177,5 +245,21 @@ class TrackingService : Service() {
             .build()
     }
 
-    private data class Tracker(val appId: String, val limitSeconds: Int, val usedSeconds: Int)
+    private data class Tracker(
+        val id: String,
+        val name: String,
+        val appId: String,
+        val limitSeconds: Int,
+        val usedSeconds: Int,
+        val reminderSeconds: Int?
+    )
+
+    private data class FocusSchedule(
+        val id: String,
+        val name: String,
+        val appIds: Set<String>,
+        val days: Set<Int>,
+        val startTime: java.time.LocalTime,
+        val endTime: java.time.LocalTime
+    )
 }

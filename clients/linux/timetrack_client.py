@@ -8,8 +8,8 @@ import json
 import logging
 import os
 import re
-import signal
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -21,6 +21,74 @@ from typing import Any
 
 LOG = logging.getLogger("timetrack")
 AFK_APP_ID = "__afk__"
+
+
+class DesktopOverlay:
+    def __init__(self) -> None:
+        import tkinter as tk
+
+        self.tk = tk
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.configure(background="#11121a")
+        self.root.attributes("-fullscreen", True)
+        self.root.attributes("-topmost", True)
+        self.root.protocol("WM_DELETE_WINDOW", self.hide)
+        self.title = tk.Label(
+            self.root,
+            text="Time is up",
+            font=("Sans", 30, "bold"),
+            foreground="#f2f0ff",
+            background="#242536",
+        )
+        self.detail = tk.Label(
+            self.root,
+            text="This app is blocked by your Timetrack limit.",
+            font=("Sans", 15),
+            foreground="#c5c3d6",
+            background="#242536",
+            wraplength=500,
+            justify="center",
+        )
+        self.dismiss = tk.Button(
+            self.root,
+            text="Got it",
+            command=self.hide,
+            font=("Sans", 12, "bold"),
+            foreground="white",
+            background="#6b63dc",
+            activebackground="#827bf0",
+            activeforeground="white",
+            relief="flat",
+            padx=28,
+            pady=12,
+        )
+        self.card = tk.Frame(self.root, background="#242536", padx=54, pady=48)
+        self.title.pack(in_=self.card, pady=(0, 16))
+        self.detail.pack(in_=self.card, pady=(0, 28))
+        self.dismiss.pack(in_=self.card)
+        self.card.place(relx=0.5, rely=0.5, anchor="center")
+        self.current_detail: str | None = None
+        self.dismissed_detail: str | None = None
+
+    def show(self, detail: str) -> None:
+        if self.dismissed_detail == detail:
+            return
+        if self.current_detail != detail:
+            self.dismissed_detail = None
+        self.current_detail = detail
+        self.detail.configure(text=detail)
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def hide(self) -> None:
+        self.dismissed_detail = self.current_detail
+        self.root.withdraw()
+
+    def pump(self) -> None:
+        self.root.update_idletasks()
+        self.root.update()
 
 
 def is_wayland_session() -> bool:
@@ -78,6 +146,10 @@ class Client:
         self.last_upload = 0.0
         self.last_config = 0.0
         self.blocked_windows: set[str] = set()
+        self.reminders_sent: set[str] = set()
+        self.overlay: DesktopOverlay | None = None
+        self.overlay_reason: str | None = None
+        self.overlay_disabled = False
 
     def read_saved_token(self) -> str | None:
         try:
@@ -278,19 +350,34 @@ class Client:
         self.current_started = now
 
     def enforce_limits(self, app_id: str | None, pid: int | None, window_id: str | None) -> None:
-        if not app_id or not pid or not window_id or window_id in self.blocked_windows:
+        if not app_id:
             return
+        today = datetime.now().date().isoformat()
+        usage = int(self.local_usage.get(app_id, 0))
         for tracker in self.config.get("trackers", []):
-            if tracker["app_id"] != app_id:
+            if tracker.get("kind", "app") != "app" or tracker["app_id"] != app_id:
                 continue
-            used = int(tracker["used_seconds"]) + self.local_usage.get(app_id, 0)
+            used = int(tracker["used_seconds"]) + usage
+            reminder_seconds = tracker.get("reminder_seconds")
+            reminder_key = f"{today}:{tracker['id']}"
+            if reminder_seconds and used >= int(reminder_seconds) and reminder_key not in self.reminders_sent:
+                self.notify(
+                    "App time reminder",
+                    f"{tracker['name']}: {app_id} has reached {int(reminder_seconds) // 60} minutes today.",
+                )
+                self.reminders_sent.add(reminder_key)
             if used < int(tracker["daily_limit_seconds"]):
+                continue
+            self.show_overlay(f"{tracker['name']}: {app_id} reached its daily limit.")
+            if not pid or not window_id or window_id in self.blocked_windows:
                 continue
             try:
                 if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
                     self.run(["hyprctl", "dispatch", "closewindow", f"address:{window_id}"])
                 elif os.environ.get("SWAYSOCK") and shutil.which("swaymsg"):
                     self.run(["swaymsg", f"[con_id={window_id}]", "kill"])
+                elif is_wayland_session() and shutil.which("kdotool"):
+                    self.run(["kdotool", "windowclose", window_id])
                 else:
                     os.kill(pid, signal.SIGTERM)
                 self.blocked_windows.add(window_id)
@@ -299,6 +386,79 @@ class Client:
                 LOG.info("App %s already exited when the limit was reached", app_id)
             except PermissionError as error:
                 LOG.error("Cannot terminate %s (pid %d): %s", app_id, pid, error)
+
+        for schedule in self.config.get("schedules", []):
+            if app_id in schedule["app_ids"] and self.schedule_is_active(schedule):
+                self.show_overlay(f"{app_id} is blocked during “{schedule['name']}”.")
+                self.block_window(app_id, pid, window_id, schedule["name"])
+
+    def show_overlay(self, detail: str) -> None:
+        self.overlay_reason = detail
+        if self.overlay_disabled:
+            return
+        try:
+            if self.overlay is None:
+                self.overlay = DesktopOverlay()
+            self.overlay.show(detail)
+        except ImportError as error:
+            LOG.error("Could not display the full-screen blocking overlay: %s", error)
+            self.overlay_disabled = True
+        except self._tk_error_type() as error:
+            LOG.error("Could not display the full-screen blocking overlay: %s", error)
+            self.overlay_disabled = True
+
+    @staticmethod
+    def _tk_error_type() -> type[Exception]:
+        try:
+            import tkinter
+
+            return tkinter.TclError
+        except ImportError:
+            return RuntimeError
+
+    @staticmethod
+    def schedule_is_active(schedule: dict[str, Any], now: datetime | None = None) -> bool:
+        now = now or datetime.now().astimezone()
+        start = datetime.strptime(schedule["start_time"], "%H:%M").time()
+        end = datetime.strptime(schedule["end_time"], "%H:%M").time()
+        days = {int(day) for day in schedule["days"]}
+        current_time = now.time().replace(tzinfo=None)
+        if start < end:
+            return now.weekday() in days and start <= current_time < end
+        if current_time >= start:
+            return now.weekday() in days
+        previous_day = (now.weekday() - 1) % 7
+        return current_time < end and previous_day in days
+
+    def block_window(self, app_id: str, pid: int | None, window_id: str | None, reason: str) -> None:
+        if not pid or not window_id or window_id in self.blocked_windows:
+            return
+        try:
+            if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+                self.run(["hyprctl", "dispatch", "closewindow", f"address:{window_id}"])
+            elif os.environ.get("SWAYSOCK") and shutil.which("swaymsg"):
+                self.run(["swaymsg", f"[con_id={window_id}]", "kill"])
+            elif is_wayland_session() and shutil.which("kdotool"):
+                self.run(["kdotool", "windowclose", window_id])
+            else:
+                os.kill(pid, signal.SIGTERM)
+            self.blocked_windows.add(window_id)
+            LOG.warning("Blocked %s during scheduled focus period: %s", app_id, reason)
+        except ProcessLookupError:
+            LOG.info("App %s already exited when scheduled blocking started", app_id)
+        except PermissionError as error:
+            LOG.error("Cannot close %s for schedule %s: %s", app_id, reason, error)
+
+    @staticmethod
+    def notify(title: str, body: str) -> None:
+        notify_send = shutil.which("notify-send")
+        if not notify_send:
+            LOG.warning("Cannot show usage reminder: install libnotify-bin (notify-send)")
+            return
+        try:
+            subprocess.run([notify_send, title, body], check=True, timeout=5)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as error:
+            LOG.error("Could not display usage reminder: %s", error)
     def run_forever(self) -> None:
         self.register()
         LOG.info("Tracking started for device %s", self.device_id)
@@ -327,6 +487,13 @@ class Client:
                     self.last_config = time.monotonic()
                 except (RuntimeError, OSError) as error:
                     LOG.error("Could not refresh tracker settings: %s", error)
+            if self.overlay:
+                try:
+                    self.overlay.pump()
+                except self._tk_error_type() as error:
+                    LOG.error("Blocking overlay stopped: %s", error)
+                    self.overlay = None
+                    self.overlay_disabled = True
             time.sleep(self.interval)
 
 

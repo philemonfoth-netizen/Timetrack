@@ -11,15 +11,41 @@
       font: 15px "DM Sans", sans-serif;
       color: #25263b;
       background: #f5f6fa;
+      --page-bg: #f5f6fa;
+      --surface: #fff;
+      --surface-raised: #fff;
+      --text: #25263b;
+      --text-strong: #37384c;
       --muted: #898b9d;
       --line: #ececf2;
-      --purple: #6b63dc;
+      --soft-line: #f0f0f5;
+      --field-bg: #fff;
+      --field-text: #292a40;
       --purple-soft: #f0efff;
+      --purple: #6b63dc;
       --green: #2eaa84;
       --shadow: 0 12px 32px rgb(34 35 65 / 5%);
     }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      color: #ececf5;
+      background: #11121a;
+      --page-bg: #11121a;
+      --surface: #191a25;
+      --surface-raised: #20212e;
+      --text: #ececf5;
+      --text-strong: #f3f2fb;
+      --muted: #9b9caf;
+      --line: #30313f;
+      --soft-line: #2a2b39;
+      --field-bg: #151620;
+      --field-text: #f0eff8;
+      --purple-soft: #302d50;
+      --purple: #a39cff;
+      --shadow: 0 12px 32px rgb(0 0 0 / 18%);
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; }
+    body { margin: 0; min-height: 100vh; color: var(--text); background: var(--page-bg); }
     button, input { font: inherit; }
     button { cursor: pointer; }
     [hidden] { display: none !important; }
@@ -52,10 +78,10 @@
     .topbar {
       display: flex; align-items: center; justify-content: space-between; gap: 16px;
       min-height: 84px; padding: 18px clamp(22px, 5vw, 58px); border-bottom: 1px solid #eaeaf0;
-      background: rgb(255 255 255 / 72%);
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
     }
     .breadcrumb { color: var(--muted); font-size: 12px; }
-    .breadcrumb strong { color: #37384c; font-weight: 600; }
+    .breadcrumb strong { color: var(--text-strong); font-weight: 600; }
     .topbar-actions { display: flex; align-items: center; gap: 12px; }
     .refresh-note { color: var(--muted); font-size: 11px; }
     .avatar { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 50%; background: #e8e7ff; color: #5d56c4; font-weight: 700; }
@@ -64,15 +90,15 @@
     h1, h2, h3, p { margin-top: 0; }
     h1 { margin-bottom: 7px; font: 800 clamp(24px, 3vw, 31px) Manrope, sans-serif; letter-spacing: -1px; }
     .intro { margin-bottom: 0; color: var(--muted); font-size: 13px; }
-    .date-pill { padding: 9px 13px; border: 1px solid var(--line); border-radius: 10px; background: white; color: #696b7f; font-size: 12px; }
-    .connect-panel { max-width: 530px; margin: 70px auto; padding: 34px; border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow); }
+    .date-pill { padding: 9px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 12px; }
+    .connect-panel { max-width: 530px; margin: 70px auto; padding: 34px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
     .connect-panel h2 { margin-bottom: 8px; font: 700 20px Manrope, sans-serif; }
     .connect-panel p { margin-bottom: 23px; color: var(--muted); font-size: 13px; line-height: 1.6; }
     .token-form { display: flex; gap: 9px; }
     .token-form input { flex: 1; min-width: 0; }
     input {
       width: 100%; padding: 11px 12px; border: 1px solid #e3e3ed; border-radius: 9px;
-      background: #fff; color: #292a40; outline: none;
+      background: var(--field-bg); color: var(--field-text); outline: none;
     }
     input:focus { border-color: #9a95ef; box-shadow: 0 0 0 3px rgb(107 99 220 / 12%); }
     .button-primary {
@@ -80,10 +106,10 @@
       color: white; font-size: 12px; font-weight: 700; transition: background .15s, transform .15s;
     }
     .button-primary:hover { transform: translateY(-1px); background: #5952c5; }
-    .button-quiet { padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: white; color: #66687b; font-size: 11px; font-weight: 600; }
+    .button-quiet { padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 600; }
     .message { min-height: 18px; margin: 10px 0 0; color: #b24c58; font-size: 12px; }
     .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 20px; }
-    .stat-card, .panel { border: 1px solid #ececf2; border-radius: 14px; background: white; box-shadow: var(--shadow); }
+    .stat-card, .panel { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
     .stat-card { display: flex; align-items: center; gap: 15px; padding: 19px; }
     .stat-icon { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; border-radius: 13px; background: var(--purple-soft); color: var(--purple); font-size: 20px; }
     .stat-icon.green { background: #e9f8f2; color: #2d9d7d; }
@@ -97,35 +123,65 @@
     .panel-heading h2 { margin: 0; font: 700 15px Manrope, sans-serif; letter-spacing: -.2px; }
     .panel-kicker { color: var(--muted); font-size: 11px; }
     .usage-list, .device-list, .tracker-list { display: grid; gap: 12px; }
+    .history-chart { display: grid; grid-template-columns: repeat(var(--chart-columns, 7), minmax(18px, 1fr)); gap: 8px; align-items: end; min-width: 420px; min-height: 150px; }
+    .history-scroll { overflow-x: auto; padding: 8px 0; }
+    .history-column { display: flex; min-width: 0; height: 138px; flex-direction: column; justify-content: end; align-items: center; gap: 7px; }
+    .history-bar-wrap { display: flex; width: min(100%, 34px); height: 112px; align-items: end; overflow: hidden; border-radius: 7px; background: var(--soft-line); }
+    .history-bar { width: 100%; min-height: 3px; border-radius: 7px; background: linear-gradient(180deg, #9f98ff, #6b63dc); }
+    .history-day { color: var(--muted); font-size: 9px; white-space: nowrap; }
+    .history-total { color: var(--muted); font-size: 11px; }
+    .history-app-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
+    .history-app { display: flex; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid var(--soft-line); border-radius: 9px; }
+    .history-app-name { overflow: hidden; color: var(--text-strong); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .history-app-time { flex: 0 0 auto; color: var(--muted); font-size: 10px; }
     .usage-item { padding: 10px 0 12px; border-bottom: 1px solid #f0f0f4; }
     .usage-item:last-child { padding-bottom: 0; border-bottom: 0; }
-    .usage-top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-    .app-name { overflow: hidden; color: #37384c; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-    .usage-time { flex: 0 0 auto; color: #45465b; font-size: 11px; font-weight: 700; }
-    .meter { overflow: hidden; height: 6px; border-radius: 99px; background: #f0f0f5; }
+    .usage-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .app-identity { display: flex; min-width: 0; align-items: center; gap: 9px; }
+    .app-avatar { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: var(--purple-soft); color: var(--purple); font-size: 11px; font-weight: 800; text-transform: uppercase; }
+    .app-name { overflow: hidden; color: var(--text-strong); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .usage-time { flex: 0 0 auto; color: var(--text); font-size: 11px; font-weight: 700; }
+    .meter { overflow: hidden; height: 6px; border-radius: 99px; background: var(--soft-line); }
     .meter-fill { height: 100%; min-width: 3px; border-radius: inherit; background: linear-gradient(90deg, #8279f1, #5f58cf); }
-    .usage-caption { display: flex; justify-content: space-between; margin-top: 6px; color: #9a9bad; font-size: 10px; }
-    .device-item, .tracker-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #f0f0f5; border-radius: 11px; }
+    .usage-caption { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 10px; }
+    .device-item, .tracker-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--soft-line); border-radius: 11px; background: var(--surface-raised); }
     .device-main, .tracker-main { display: flex; min-width: 0; align-items: center; gap: 11px; }
     .device-icon { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: 11px; background: #f0efff; color: #625bd1; font-size: 16px; }
-    .device-name, .tracker-name { overflow: hidden; margin-bottom: 3px; color: #393a4d; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .device-name, .tracker-name { overflow: hidden; margin-bottom: 3px; color: var(--text-strong); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
     .device-meta, .tracker-meta { color: var(--muted); font-size: 10px; }
     .online-badge { flex: 0 0 auto; padding: 5px 8px; border-radius: 20px; background: #e9f8f2; color: #258768; font-size: 10px; font-weight: 700; }
     .offline-badge { background: #f1f1f5; color: #818294; }
     .tracker-item { align-items: flex-start; }
-    .tracker-limit { flex: 0 0 auto; color: #53546a; font-size: 11px; font-weight: 700; }
+    .tracker-limit { flex: 0 0 auto; color: var(--text); font-size: 11px; font-weight: 700; }
     .tracker-remove { flex: 0 0 auto; padding: 5px 8px; border: 0; border-radius: 7px; background: #fff0f0; color: #b55760; font-size: 10px; font-weight: 700; }
     .tracker-form { display: grid; gap: 12px; }
-    .form-field { display: grid; gap: 6px; color: #686a7c; font-size: 11px; font-weight: 600; }
+    .form-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
     .form-field input { font-size: 12px; }
     .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     fieldset { min-width: 0; margin: 1px 0 0; padding: 11px; border: 1px solid var(--line); border-radius: 10px; }
-    legend { padding: 0 5px; color: #686a7c; font-size: 10px; font-weight: 700; }
+    legend { padding: 0 5px; color: var(--muted); font-size: 10px; font-weight: 700; }
     .device-options { display: grid; gap: 8px; max-height: 140px; overflow: auto; }
-    .device-option { display: flex; align-items: center; gap: 8px; color: #55576b; font-size: 11px; font-weight: 500; }
+    .device-option { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 11px; font-weight: 500; }
     .device-option input { width: 14px; height: 14px; accent-color: var(--purple); }
-    .empty-state { padding: 18px 10px; color: #999bad; font-size: 12px; text-align: center; }
+    .empty-state { padding: 18px 10px; color: var(--muted); font-size: 12px; text-align: center; }
     .section-anchor { scroll-margin-top: 22px; }
+    .theme-toggle { display: inline-flex; align-items: center; gap: 7px; }
+    .theme-icon { font-size: 14px; line-height: 1; }
+    :root[data-theme="dark"] .topbar { border-color: var(--line); background: rgb(25 26 37 / 92%); }
+    :root[data-theme="dark"] .sidebar { background: #171822; }
+    :root[data-theme="dark"] .server-card { border-color: #363746; background: #20212e; }
+    :root[data-theme="dark"] .stat-icon.green { background: #1b3c35; color: #72d6b1; }
+    :root[data-theme="dark"] .stat-icon.amber { background: #403522; color: #f0bd67; }
+    :root[data-theme="dark"] .device-icon { background: #302d50; color: #b0aaff; }
+    :root[data-theme="dark"] .online-badge { background: #1b3c35; color: #77d9b4; }
+    :root[data-theme="dark"] .offline-badge { background: #30313f; color: #aaaabc; }
+    :root[data-theme="dark"] .tracker-remove { background: #432b36; color: #f1a4b0; }
+    :root[data-theme="dark"] .nav-link.active { background: #302d50; }
+    :root[data-theme="dark"] .button-quiet:hover { border-color: #514d7a; }
+    :root[data-theme="dark"] .tracker-remove:hover { background: #553340; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
     @media (max-width: 920px) {
       .app-shell { grid-template-columns: 205px minmax(0, 1fr); }
       .content-grid { grid-template-columns: 1fr; }
@@ -149,6 +205,7 @@
       .stat-icon { width: 38px; height: 38px; }
       .stat-value { font-size: 20px; }
       .right-column { grid-template-columns: 1fr; }
+      .history-app-grid { grid-template-columns: 1fr; }
       .token-form, .form-pair { grid-template-columns: 1fr; flex-direction: column; }
       .connect-panel { margin: 35px auto; padding: 22px; }
     }
@@ -178,6 +235,9 @@
         <div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong>Overview</strong></div>
         <div class="topbar-actions">
           <span id="refresh-note" class="refresh-note">Waiting for connection</span>
+          <button id="theme-toggle" class="button-quiet theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
+            <span id="theme-icon" class="theme-icon" aria-hidden="true">☾</span><span id="theme-label">Dark</span>
+          </button>
           <button id="settings-button" class="button-quiet" type="button">Manage limits</button>
           <div class="avatar" aria-label="Administrator">A</div>
         </div>
@@ -212,6 +272,23 @@
                 <div><div class="stat-label">Connected devices</div><div id="stat-devices" class="stat-value">0</div></div>
               </article>
             </div>
+            <section class="panel" aria-labelledby="history-title" style="margin-bottom:18px">
+              <div class="panel-heading">
+                <h2 id="history-title">Usage history</h2>
+                <div class="topbar-actions">
+                  <span id="history-total" class="history-total"></span>
+                  <select id="history-range" class="button-quiet" aria-label="History range">
+                    <option value="1">Today</option>
+                    <option value="7" selected>7 days</option>
+                    <option value="30">30 days</option>
+                  </select>
+                  <button id="export-button" class="button-quiet" type="button">Export CSV</button>
+                </div>
+              </div>
+              <div class="history-scroll"><div id="history-chart" class="history-chart"></div></div>
+              <div id="history-apps" class="history-app-grid"></div>
+            </section>
+            <p id="dashboard-message" class="message" role="status" aria-live="polite"></p>
             <div class="content-grid">
               <section class="panel section-anchor" aria-labelledby="usage-title">
                 <div class="panel-heading"><h2 id="usage-title">Today's app usage</h2><span class="panel-kicker">UTC · most used first</span></div>
@@ -226,16 +303,46 @@
                   <div class="panel-heading"><h2 id="trackers-title">App limits</h2></div>
                   <div id="tracker-list" class="tracker-list"></div>
                 </section>
+                <section class="panel" aria-labelledby="schedule-title">
+                  <div class="panel-heading"><h2 id="schedule-title">Focus schedules</h2></div>
+                  <div id="schedule-list" class="tracker-list"></div>
+                </section>
                 <section class="panel" aria-labelledby="create-title">
                   <div class="panel-heading"><h2 id="create-title">New app limit</h2></div>
                   <form id="tracker-form" class="tracker-form">
                     <label class="form-field">Limit name<input name="name" placeholder="Focused browsing" required maxlength="100"></label>
-                    <label class="form-field">App ID<input name="app_id" placeholder="firefox or com.example.app" required maxlength="255"></label>
+                    <label class="form-field">Limit type<select name="kind" id="tracker-kind" class="button-quiet"><option value="app">App</option><option value="website">Website</option></select></label>
+                    <label class="form-field"><span id="tracker-subject-label">App ID</span><input name="app_id" id="tracker-subject" placeholder="firefox or com.example.app" required maxlength="255"></label>
                     <div class="form-pair">
                       <label class="form-field">Daily minutes<input name="daily_limit_minutes" type="number" min="1" max="1440" placeholder="60" required></label>
+                      <label class="form-field">Reminder at<input name="reminder_minutes" type="number" min="1" max="1440" placeholder="Optional"></label>
+                    </div>
+                    <div class="form-field">
                       <div class="form-field">Applies to<fieldset><legend>Devices</legend><div id="device-options" class="device-options"></div></fieldset></div>
                     </div>
                     <button class="button-primary" type="submit">Create app limit</button>
+                  </form>
+                </section>
+                <section class="panel" aria-labelledby="schedule-create-title">
+                  <div class="panel-heading"><h2 id="schedule-create-title">New focus schedule</h2></div>
+                  <form id="schedule-form" class="tracker-form">
+                    <label class="form-field">Schedule name<input name="name" placeholder="Evening wind-down" required maxlength="100"></label>
+                    <label class="form-field">App IDs<input name="app_ids" placeholder="youtube, instagram" required maxlength="1000"></label>
+                    <div class="form-pair">
+                      <label class="form-field">From<input name="start_time" type="time" value="22:00" required></label>
+                      <label class="form-field">Until<input name="end_time" type="time" value="07:00" required></label>
+                    </div>
+                    <fieldset><legend>Repeat · local device time</legend><div class="device-options">
+                      <label class="device-option"><input type="checkbox" name="days" value="0" checked> Mon</label>
+                      <label class="device-option"><input type="checkbox" name="days" value="1" checked> Tue</label>
+                      <label class="device-option"><input type="checkbox" name="days" value="2" checked> Wed</label>
+                      <label class="device-option"><input type="checkbox" name="days" value="3" checked> Thu</label>
+                      <label class="device-option"><input type="checkbox" name="days" value="4" checked> Fri</label>
+                      <label class="device-option"><input type="checkbox" name="days" value="5"> Sat</label>
+                      <label class="device-option"><input type="checkbox" name="days" value="6"> Sun</label>
+                    </div></fieldset>
+                    <fieldset><legend>Apply to devices</legend><div id="schedule-device-options" class="device-options"></div></fieldset>
+                    <button class="button-primary" type="submit">Create schedule</button>
                   </form>
                 </section>
               </div>
@@ -246,12 +353,16 @@
     </div>
   </div>
   <script>
+    const storedTheme = localStorage.getItem("timetrack-theme");
+    const initialTheme = storedTheme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = initialTheme;
     const tokenInput = document.querySelector("#token");
     const message = document.querySelector("#message");
     const connectPanel = document.querySelector("#connect-panel");
     const dashboard = document.querySelector("#dashboard");
     const deviceNames = new Map();
     tokenInput.value = sessionStorage.getItem("adminToken") || "";
+    updateThemeButton(initialTheme);
     document.querySelector("#today-date").textContent = new Intl.DateTimeFormat(undefined, {
       weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC"
     }).format(new Date());
@@ -267,6 +378,23 @@
       }
       return response.status === 204 ? null : response.json();
     }
+
+    function updateThemeButton(theme) {
+      const dark = theme === "dark";
+      document.querySelector("#theme-icon").textContent = dark ? "☀" : "☾";
+      document.querySelector("#theme-label").textContent = dark ? "Light" : "Dark";
+      const label = dark ? "Switch to light mode" : "Switch to dark mode";
+      document.querySelector("#theme-toggle").setAttribute("aria-label", label);
+      document.querySelector("#theme-toggle").setAttribute("aria-pressed", String(dark));
+      document.querySelector('meta[name="theme-color"]').content = dark ? "#11121a" : "#f5f6fa";
+    }
+
+    document.querySelector("#theme-toggle").addEventListener("click", () => {
+      const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = nextTheme;
+      localStorage.setItem("timetrack-theme", nextTheme);
+      updateThemeButton(nextTheme);
+    });
 
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, char => ({
@@ -296,8 +424,9 @@
       document.querySelector("#usage-list").innerHTML = usage.map(item => {
         const share = activeTotal ? Math.max(2, Math.round(Number(item.seconds) / activeTotal * 100)) : 0;
         const appName = item.app_id === "__afk__" ? "Away from keyboard" : item.app_id;
+        const appIcon = item.app_id === "__afk__" ? "z" : appName.slice(0, 1);
         return `<article class="usage-item">
-          <div class="usage-top"><span class="app-name" title="${escapeHtml(appName)}">${escapeHtml(appName)}</span><span class="usage-time">${formatDuration(item.seconds)}</span></div>
+          <div class="usage-top"><span class="app-identity"><span class="app-avatar" aria-hidden="true">${escapeHtml(appIcon)}</span><span class="app-name" title="${escapeHtml(appName)}">${escapeHtml(appName)}</span></span><span class="usage-time">${formatDuration(item.seconds)}</span></div>
           <div class="meter" role="progressbar" aria-label="${escapeHtml(appName)} share of active time" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100"><div class="meter-fill" style="width:${share}%"></div></div>
           <div class="usage-caption"><span>${share}% of active time</span><span>${formatDuration(item.afk_seconds)} away</span></div>
         </article>`;
@@ -330,6 +459,9 @@
       options.innerHTML = devices.map(device =>
         `<label class="device-option"><input type="checkbox" name="device_ids" value="${escapeHtml(device.id)}"> ${escapeHtml(device.name)} · ${escapeHtml(device.platform)}</label>`
       ).join("") || '<span class="panel-kicker">Pair a device first.</span>';
+      document.querySelector("#schedule-device-options").innerHTML = devices.map(device =>
+        `<label class="device-option"><input type="checkbox" name="schedule_device_ids" value="${escapeHtml(device.id)}"> ${escapeHtml(device.name)} · ${escapeHtml(device.platform)}</label>`
+      ).join("") || '<span class="panel-kicker">Pair a device first.</span>';
     }
 
     function renderTrackers(trackers) {
@@ -339,26 +471,59 @@
       }
       document.querySelector("#tracker-list").innerHTML = trackers.map(tracker => {
         const devices = tracker.device_ids.map(id => deviceNames.get(id) || "Unknown device").join(", ");
+        const reminder = tracker.reminder_seconds
+          ? ` · reminder at ${Math.floor(tracker.reminder_seconds / 60)} min`
+          : "";
         return `<article class="tracker-item">
           <div class="tracker-main"><div class="device-icon" aria-hidden="true">◷</div>
             <div><div class="tracker-name">${escapeHtml(tracker.name)}</div>
-            <div class="tracker-meta">${escapeHtml(tracker.app_id)} · ${escapeHtml(devices)}</div></div>
+            <div class="tracker-meta">${tracker.kind === "website" ? "Website" : "App"}: ${escapeHtml(tracker.app_id)} · ${escapeHtml(devices)}</div></div>
           </div>
-          <div><div class="tracker-limit">${Math.floor(tracker.daily_limit_seconds / 60)} min/day</div>
+          <div><div class="tracker-limit">${Math.floor(tracker.daily_limit_seconds / 60)} min/day${escapeHtml(reminder)}</div>
             <button class="tracker-remove" type="button" data-delete="${escapeHtml(tracker.id)}" aria-label="Delete ${escapeHtml(tracker.name)}">Remove</button>
           </div>
         </article>`;
       }).join("");
     }
 
+    function renderHistory(history) {
+      document.querySelector("#history-total").textContent =
+        `${formatDuration(history.total_active_seconds)} active · ${formatDuration(history.total_afk_seconds)} away`;
+      const max = Math.max(1, ...history.days.map(day => Number(day.active_seconds)));
+      const chart = document.querySelector("#history-chart");
+      chart.style.setProperty("--chart-columns", String(history.days.length));
+      chart.innerHTML = history.days.map(day => {
+        const height = Math.round(Number(day.active_seconds) / max * 100);
+        const label = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" })
+          .format(new Date(`${day.day}T12:00:00Z`));
+        return `<div class="history-column" title="${escapeHtml(day.day)} · ${formatDuration(day.active_seconds)}">
+          <div class="history-bar-wrap"><div class="history-bar" style="height:${height}%" aria-label="${formatDuration(day.active_seconds)}"></div></div>
+          <span class="history-day">${escapeHtml(label)}</span>
+        </div>`;
+      }).join("");
+      const apps = document.querySelector("#history-apps");
+      const topApps = history.apps.filter(app => app.app_id !== "__afk__").slice(0, 8);
+      apps.innerHTML = topApps.map(app => `<div class="history-app">
+        <span class="history-app-name">${escapeHtml(app.app_id)}</span>
+        <span class="history-app-time">${formatDuration(app.active_seconds)}</span>
+      </div>`).join("") || '<div class="empty-state">No app usage in this period yet.</div>';
+    }
+
     async function refresh() {
       try {
-        const [devices, trackers, usage] = await Promise.all([
-          api("/api/admin/devices"), api("/api/admin/trackers"), api("/api/admin/summary")
+        const days = document.querySelector("#history-range").value;
+        const [devices, trackers, schedules, usage, history] = await Promise.all([
+          api("/api/admin/devices"),
+          api("/api/admin/trackers"),
+          api("/api/admin/schedules"),
+          api("/api/admin/summary"),
+          api(`/api/admin/history?days=${days}`)
         ]);
         renderUsage(usage);
         renderDevices(devices);
         renderTrackers(trackers);
+        renderSchedules(schedules);
+        renderHistory(history);
         connectPanel.hidden = true;
         dashboard.hidden = false;
         message.textContent = "";
@@ -372,6 +537,48 @@
         document.querySelector("#server-status").textContent = "Connection issue";
         document.querySelector("#server-dot").classList.remove("online");
         document.querySelector("#refresh-note").textContent = "Check your connection";
+      }
+    }
+
+    function renderSchedules(schedules) {
+      const list = document.querySelector("#schedule-list");
+      if (!schedules.length) {
+        setEmptyState("#schedule-list", "No focus schedules yet.");
+        return;
+      }
+      list.innerHTML = schedules.map(schedule => {
+        const days = schedule.days.map(day => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]).join(", ");
+        const devices = schedule.device_ids.map(id => deviceNames.get(id) || "Unknown device").join(", ");
+        return `<article class="tracker-item">
+          <div class="tracker-main"><div class="device-icon" aria-hidden="true">◷</div>
+            <div><div class="tracker-name">${escapeHtml(schedule.name)}</div>
+            <div class="tracker-meta">${escapeHtml(schedule.app_ids.join(", "))} · ${escapeHtml(days)} · ${escapeHtml(devices)}</div></div>
+          </div>
+          <div><div class="tracker-limit">${escapeHtml(schedule.start_time)}–${escapeHtml(schedule.end_time)}</div>
+            <button class="tracker-remove" type="button" data-delete-schedule="${escapeHtml(schedule.id)}" aria-label="Delete ${escapeHtml(schedule.name)}">Remove</button>
+          </div>
+        </article>`;
+      }).join("");
+    }
+
+    async function exportCsv() {
+      try {
+        const response = await fetch("/api/admin/export.csv?days=30", {
+          headers: { "X-Admin-Token": tokenInput.value }
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.detail || `Export failed (${response.status})`);
+        }
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "timetrack-30-days.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+        document.querySelector("#dashboard-message").textContent = "Usage exported as CSV.";
+      } catch (error) {
+        document.querySelector("#dashboard-message").textContent = error.message;
       }
     }
 
@@ -390,7 +597,8 @@
     });
     document.querySelector("#tracker-form").addEventListener("submit", async event => {
       event.preventDefault();
-      const form = new FormData(event.currentTarget);
+      const formElement = event.currentTarget;
+      const form = new FormData(formElement);
       const device_ids = form.getAll("device_ids");
       if (!device_ids.length) {
         message.textContent = "Select at least one device for this limit.";
@@ -399,13 +607,45 @@
       }
       try {
         await api("/api/admin/trackers", { method: "POST", body: JSON.stringify({
-          name: form.get("name"), app_id: form.get("app_id"),
-          daily_limit_minutes: Number(form.get("daily_limit_minutes")), device_ids
+          name: form.get("name"), kind: form.get("kind"), app_id: form.get("app_id"),
+          daily_limit_minutes: Number(form.get("daily_limit_minutes")),
+          reminder_minutes: form.get("reminder_minutes") ? Number(form.get("reminder_minutes")) : null,
+          device_ids
         }) });
-        event.currentTarget.reset();
+        formElement.reset();
+        document.querySelector("#dashboard-message").textContent = "App limit created.";
         await refresh();
       } catch (error) {
-        message.textContent = error.message;
+        document.querySelector("#dashboard-message").textContent = error.message;
+      }
+    });
+    document.querySelector("#tracker-kind").addEventListener("change", event => {
+      const website = event.target.value === "website";
+      document.querySelector("#create-title").textContent = website ? "New website limit" : "New app limit";
+      document.querySelector("#tracker-subject-label").textContent = website ? "Website domain" : "App ID";
+      document.querySelector("#tracker-subject").placeholder = website ? "example.com (includes subdomains)" : "firefox or com.example.app";
+    });
+    document.querySelector("#schedule-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const form = new FormData(formElement);
+      const device_ids = form.getAll("schedule_device_ids");
+      const days = form.getAll("days").map(Number);
+      const app_ids = String(form.get("app_ids")).split(",").map(app => app.trim().toLowerCase()).filter(Boolean);
+      if (!device_ids.length || !days.length || !app_ids.length) {
+        document.querySelector("#dashboard-message").textContent = "Choose at least one device, weekday, and app.";
+        return;
+      }
+      try {
+        await api("/api/admin/schedules", { method: "POST", body: JSON.stringify({
+          name: form.get("name"), app_ids, days,
+          start_time: form.get("start_time"), end_time: form.get("end_time"), device_ids
+        }) });
+        formElement.reset();
+        document.querySelector("#dashboard-message").textContent = "Focus schedule created.";
+        await refresh();
+      } catch (error) {
+        document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
     document.querySelector("#tracker-list").addEventListener("click", async event => {
@@ -415,9 +655,22 @@
         await api(`/api/admin/trackers/${encodeURIComponent(id)}`, { method: "DELETE" });
         await refresh();
       } catch (error) {
-        message.textContent = error.message;
+        document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
+    document.querySelector("#schedule-list").addEventListener("click", async event => {
+      const id = event.target.dataset.deleteSchedule;
+      if (!id) return;
+      try {
+        await api(`/api/admin/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+        document.querySelector("#dashboard-message").textContent = "Schedule removed.";
+        await refresh();
+      } catch (error) {
+        document.querySelector("#dashboard-message").textContent = error.message;
+      }
+    });
+    document.querySelector("#history-range").addEventListener("change", refresh);
+    document.querySelector("#export-button").addEventListener("click", exportCsv);
 
     if (tokenInput.value) refresh();
     window.setInterval(() => {
