@@ -1,0 +1,15 @@
+services:
+  server:
+    build: ./server
+    environment:
+      TIMETRACK_ADMIN_TOKEN: ${TIMETRACK_ADMIN_TOKEN:?Set TIMETRACK_ADMIN_TOKEN}
+      TIMETRACK_PAIRING_TOKEN: ${TIMETRACK_PAIRING_TOKEN:?Set TIMETRACK_PAIRING_TOKEN}
+      TIMETRACK_DATABASE: /data/timetrack.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - timetrack-data:/data
+    restart: unless-stopped
+
+volumes:
+  timetrack-data:

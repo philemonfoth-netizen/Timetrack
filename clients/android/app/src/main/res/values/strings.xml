@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Timetrack</string>
+    <string name="accessibility_service_name">Timetrack app blocker</string>
+</resources>
