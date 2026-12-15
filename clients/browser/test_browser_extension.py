@@ -22,6 +22,7 @@ def test_firefox_package_uses_supported_background_scripts(tmp_path):
     assert manifest["manifest_version"] == 3
     assert manifest["background"]["scripts"] == ["background.js"]
     assert "service_worker" not in manifest["background"]
+    assert "connect-src http: https:" in manifest["content_security_policy"]["extension_pages"]
     assert all((tmp_path / filename).is_file() for filename in ("background.js", "options.html", "options.js"))
 
 
