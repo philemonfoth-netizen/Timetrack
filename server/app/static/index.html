@@ -154,16 +154,18 @@
     .history-app { display: flex; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid var(--soft-line); border-radius: 9px; }
     .history-app-name { overflow: hidden; color: var(--text-strong); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
     .history-app-time { flex: 0 0 auto; color: var(--muted); font-size: 10px; }
-    .usage-item { padding: 10px 0 12px; border-bottom: 1px solid #f0f0f4; }
+    .usage-item { min-width: 0; padding: 10px 0 12px; border-bottom: 1px solid #f0f0f4; }
     .usage-item:last-child { padding-bottom: 0; border-bottom: 0; }
-    .usage-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .usage-top { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
     .app-identity { display: flex; min-width: 0; align-items: center; gap: 9px; }
     .app-avatar { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: var(--purple-soft); color: var(--purple); font-size: 11px; font-weight: 800; text-transform: uppercase; }
-    .app-name { overflow: hidden; color: var(--text-strong); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .app-name { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--text-strong); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
     .usage-time { flex: 0 0 auto; color: var(--text); font-size: 11px; font-weight: 700; }
     .meter { overflow: hidden; height: 6px; border-radius: 99px; background: var(--soft-line); }
     .meter-fill { height: 100%; min-width: 3px; border-radius: inherit; background: linear-gradient(90deg, #8279f1, #5f58cf); }
-    .usage-caption { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 10px; }
+    .usage-caption { display: flex; min-width: 0; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; margin-top: 6px; color: var(--muted); font-size: 10px; }
+    .usage-caption span { min-width: 0; flex: 1 1 auto; }
+    .usage-caption span:last-child { text-align: right; }
     .device-item, .tracker-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--soft-line); border-radius: 11px; background: var(--surface-raised); }
     .device-main, .tracker-main { display: flex; min-width: 0; align-items: center; gap: 11px; }
     .device-icon { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: 11px; background: #f0efff; color: #625bd1; font-size: 16px; }
