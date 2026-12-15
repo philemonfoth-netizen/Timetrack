@@ -30,6 +30,51 @@ async function api(path, options = {}) {
   return response.status === 204 ? null : response.json();
 }
 
+async function pairBrowser(payload) {
+  let serverUrl;
+  try {
+    const parsedUrl = new URL(payload.serverUrl);
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+      throw new Error("Use an http:// or https:// server URL.");
+    }
+    serverUrl = parsedUrl.href.replace(/\/+$/, "");
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error("Enter a valid server URL, including http:// or https://.");
+    throw error;
+  }
+
+  let response;
+  try {
+    response = await fetch(`${serverUrl}/api/devices/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: payload.name,
+        platform: "browser",
+        pairing_token: payload.pairingToken
+      })
+    });
+  } catch {
+    throw new Error(
+      `Firefox could not connect to ${serverUrl}. Check the URL and allow HTTP access for this local server in Firefox's HTTPS-Only settings.`
+    );
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result.detail || `Server returned HTTP ${response.status}`);
+  }
+  if (!result.device_id || !result.device_token) {
+    throw new Error("The server response did not contain a device token.");
+  }
+  await chrome.storage.local.set({
+    serverUrl,
+    deviceId: result.device_id,
+    deviceToken: result.device_token
+  });
+  serialize(transition);
+  return { deviceId: result.device_id };
+}
+
 function hostnameFromUrl(url) {
   try {
     const parsed = new URL(url);
@@ -165,6 +210,7 @@ async function applyToCurrentTab(config) {
 }
 
 async function transition() {
+  if (!(await credentials())) return;
   await saveElapsed();
   const domain = await activeTabDomain();
   const now = Date.now();
@@ -181,6 +227,7 @@ async function transition() {
 }
 
 async function tick() {
+  if (!(await credentials())) return;
   await saveElapsed();
   await flushRecords();
   const config = await refreshConfig();
@@ -193,7 +240,14 @@ chrome.runtime.onInstalled.addListener(() => {
   serialize(transition);
 });
 chrome.runtime.onStartup.addListener(() => serialize(transition));
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "pair") {
+    pairBrowser(message.payload).then(
+      (result) => sendResponse({ ok: true, ...result }),
+      (error) => sendResponse({ ok: false, error: error.message })
+    );
+    return true;
+  }
   if (message?.type === "refresh") serialize(transition);
 });
 chrome.alarms.onAlarm.addListener((alarm) => {

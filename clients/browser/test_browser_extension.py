@@ -34,3 +34,13 @@ def test_background_tracks_domains_and_draws_blocking_overlay():
     assert "chrome.tabs.onActivated" in source
     assert "chrome.windows.onFocusChanged" in source
     assert re.search(r"chrome\.alarms\.create\(ALARM_NAME,\s*\{\s*periodInMinutes:\s*1\s*\}", source)
+
+
+def test_firefox_pairing_runs_in_background_and_unpaired_client_stays_quiet():
+    background = (ROOT / "background.js").read_text()
+    options = (ROOT / "options.js").read_text()
+    assert 'message?.type === "pair"' in background
+    assert "async function pairBrowser(payload)" in background
+    assert "if (!(await credentials())) return;" in background
+    assert 'type: "pair"' in options
+    assert "fetch(" not in options

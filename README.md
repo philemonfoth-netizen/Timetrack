@@ -33,6 +33,21 @@ The client detects the active compositor. On X11 it uses `xprop` and
 - Sway: install/use `swaymsg` (normally included with Sway).
 - Hyprland: install/use `hyprctl` (normally included with Hyprland).
 
+On Debian with KDE Plasma 6, install the build dependencies and `kdotool`
+from crates.io (it is not in Debian's stable package list):
+
+```sh
+sudo apt update
+sudo apt install cargo build-essential pkg-config libdbus-1-dev
+cargo install kdotool --locked
+fish_add_path ~/.cargo/bin
+command -v kdotool
+```
+
+For Bash instead of Fish, add Cargo's bin directory to the current shell with
+`export PATH="$HOME/.cargo/bin:$PATH"`. `kdotool` 0.3 and newer support Plasma 6;
+Plasma 5 needs the older 0.2.3 release.
+
 Install Python 3 and the matching compositor utility, then run:
 
 ```sh
@@ -120,7 +135,10 @@ workers. Open the extension's options, enter the server URL, a device name, and
 the pairing token. Then assign website trackers to the new Browser device in
 the dashboard. The extension requires permission to read tab URLs and inject a
 blocking overlay on websites. Its device token is stored in browser extension
-storage; do not share the browser profile.
+storage; do not share the browser profile. Pairing requests are sent by the
+extension background script. If Firefox reports that it is upgrading the
+local `http://` address to HTTPS, add that LAN server address as an exception
+in Firefox's HTTPS-Only Mode settings, then retry pairing.
 
 The dashboard also provides 1-, 7-, and 30-day usage history, an app breakdown,
 and CSV export. A tracker can send one reminder per day after its configured

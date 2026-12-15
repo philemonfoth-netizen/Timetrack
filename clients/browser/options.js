@@ -14,21 +14,22 @@ form.addEventListener("submit", async (event) => {
   const name = document.querySelector("#name").value.trim();
   const pairingToken = document.querySelector("#pairing-token").value;
   try {
-    const response = await fetch(`${serverUrl}/api/devices/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, platform: "browser", pairing_token: pairingToken })
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || `Server returned HTTP ${response.status}`);
-    await chrome.storage.local.set({
-      serverUrl,
-      deviceId: result.device_id,
-      deviceToken: result.device_token
+    const result = await new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage({
+        type: "pair",
+        payload: { serverUrl, name, pairingToken }
+      }, (response) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else if (!response?.ok) {
+          reject(new Error(response?.error || "Pairing failed."));
+        } else {
+          resolve(response);
+        }
+      });
     });
     document.querySelector("#pairing-token").value = "";
-    status.textContent = "Paired. Website tracking and limits are active.";
-    chrome.runtime.sendMessage({ type: "refresh" });
+    status.textContent = `Paired as ${result.deviceId}. Website tracking and limits are active.`;
   } catch (error) {
     status.textContent = `Pairing failed: ${error.message}`;
   }
