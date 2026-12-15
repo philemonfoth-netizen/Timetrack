@@ -382,6 +382,21 @@ def list_devices() -> list[dict[str, object]]:
     return [dict(device) for device in devices]
 
 
+@app.delete(
+    "/api/admin/devices/{device_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    response_model=None,
+    dependencies=[Depends(require_admin)],
+)
+def delete_device(device_id: str) -> Response:
+    with connect() as db:
+        cursor = db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get("/api/admin/summary", dependencies=[Depends(require_admin)])
 def summary() -> list[dict[str, object]]:
     utc_day = datetime.now(timezone.utc).date().isoformat()

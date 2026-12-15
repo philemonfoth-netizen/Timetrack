@@ -179,6 +179,70 @@ def test_website_tracker_rejects_invalid_hostnames(tmp_path, monkeypatch):
         assert response.status_code == 422
 
 
+def test_admin_can_delete_device_and_cascades_associated_data(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
+    with TestClient(main.app) as client:
+        device = register_device(client, "old desktop", "linux-wayland")
+        auth = {"Authorization": f"Bearer {device['device_token']}"}
+        tracker = client.post(
+            "/api/admin/trackers",
+            headers=ADMIN,
+            json={
+                "name": "Browser limit",
+                "app_id": "firefox",
+                "daily_limit_minutes": 30,
+                "device_ids": [device["device_id"]],
+            },
+        )
+        schedule = client.post(
+            "/api/admin/schedules",
+            headers=ADMIN,
+            json={
+                "name": "Focus",
+                "app_ids": ["firefox"],
+                "days": [0],
+                "start_time": "09:00",
+                "end_time": "10:00",
+                "device_ids": [device["device_id"]],
+            },
+        )
+        client.post(
+            "/api/usage",
+            headers=auth,
+            json={
+                "records": [
+                    {
+                        "app_id": "firefox",
+                        "started_at": datetime.now(timezone.utc).isoformat(),
+                        "duration_seconds": 60,
+                    }
+                ]
+            },
+        )
+
+        assert client.delete(
+            f"/api/admin/devices/{device['device_id']}", headers=ADMIN
+        ).status_code == 204
+        assert client.get("/api/admin/devices", headers=ADMIN).json() == []
+        assert client.get("/api/admin/summary", headers=ADMIN).json() == []
+        assert client.get("/api/admin/trackers", headers=ADMIN).json()[0]["device_ids"] == []
+        assert client.get("/api/admin/schedules", headers=ADMIN).json()[0]["device_ids"] == []
+        assert client.get("/api/client/config", headers=auth).status_code == 401
+        assert client.delete(
+            f"/api/admin/devices/{device['device_id']}", headers=ADMIN
+        ).status_code == 404
+        assert tracker.status_code == 201
+        assert schedule.status_code == 201
+
+
+def test_device_delete_requires_admin_token(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
+    with TestClient(main.app) as client:
+        device = register_device(client, "desktop", "linux-wayland")
+        assert client.delete(f"/api/admin/devices/{device['device_id']}").status_code == 401
+        assert len(client.get("/api/admin/devices", headers=ADMIN).json()) == 1
+
+
 def test_admin_and_pairing_tokens_are_required(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE", str(tmp_path / "timetrack.db"))
     with TestClient(main.app) as client:

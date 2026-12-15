@@ -37,10 +37,18 @@ Install Python 3 and the matching compositor utility, then run:
 
 ```sh
 python3 clients/linux/timetrack_client.py \
-  --server http://localhost:8000 \
+  --server http://192.168.2.22:8001 \
   --pairing-token "$TIMETRACK_PAIRING_TOKEN" \
-  --name "My Linux PC"
+  --name "KDE Desktop"
 ```
+
+Run it from your logged-in desktop session as your normal user (not with
+`sudo`), so the client can access Wayland/X11 and save its device token in your
+own home directory. Keep the terminal open while tracking. After the first
+successful pairing, start it with the same command but omit
+`--pairing-token`; it reuses `~/.config/timetrack/device-token`. If you already
+paired this desktop under another user account, use that account or pair it
+again to create a device for the current desktop user.
 
 On first registration, the device token is saved with owner-only permissions
 at `~/.config/timetrack/device-token`; keep it private. App identifiers are
@@ -85,6 +93,12 @@ include subdomains (for example, `example.com` also tracks
 Usage is accumulated for the current UTC day across assigned devices; AFK
 intervals do not count toward limits. A tracker with no assigned devices is
 inactive.
+
+Remove a device from the dashboard's Devices section to revoke its device
+token. This permanently deletes that device's usage history and removes its
+tracker and focus-schedule assignments. If you remove a desktop that is still
+running, stop its client; register it again with the pairing token before
+starting it again.
 
 ### Browser extension for website tracking
 

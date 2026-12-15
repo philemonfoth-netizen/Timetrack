@@ -151,9 +151,10 @@
     .device-meta, .tracker-meta { color: var(--muted); font-size: 10px; }
     .online-badge { flex: 0 0 auto; padding: 5px 8px; border-radius: 20px; background: #e9f8f2; color: #258768; font-size: 10px; font-weight: 700; }
     .offline-badge { background: #f1f1f5; color: #818294; }
+    .device-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
     .tracker-item { align-items: flex-start; }
     .tracker-limit { flex: 0 0 auto; color: var(--text); font-size: 11px; font-weight: 700; }
-    .tracker-remove { flex: 0 0 auto; padding: 5px 8px; border: 0; border-radius: 7px; background: #fff0f0; color: #b55760; font-size: 10px; font-weight: 700; }
+    .tracker-remove, .device-remove { flex: 0 0 auto; padding: 5px 8px; border: 0; border-radius: 7px; background: #fff0f0; color: #b55760; font-size: 10px; font-weight: 700; cursor: pointer; }
     .tracker-form { display: grid; gap: 12px; }
     .form-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
     .form-field input { font-size: 12px; }
@@ -175,10 +176,10 @@
     :root[data-theme="dark"] .device-icon { background: #302d50; color: #b0aaff; }
     :root[data-theme="dark"] .online-badge { background: #1b3c35; color: #77d9b4; }
     :root[data-theme="dark"] .offline-badge { background: #30313f; color: #aaaabc; }
-    :root[data-theme="dark"] .tracker-remove { background: #432b36; color: #f1a4b0; }
+    :root[data-theme="dark"] .tracker-remove, :root[data-theme="dark"] .device-remove { background: #432b36; color: #f1a4b0; }
     :root[data-theme="dark"] .nav-link.active { background: #302d50; }
     :root[data-theme="dark"] .button-quiet:hover { border-color: #514d7a; }
-    :root[data-theme="dark"] .tracker-remove:hover { background: #553340; }
+    :root[data-theme="dark"] .tracker-remove:hover, :root[data-theme="dark"] .device-remove:hover { background: #553340; }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
     }
@@ -451,7 +452,10 @@
             <div class="device-main"><div class="device-icon" aria-hidden="true">${icon}</div>
               <div><div class="device-name">${escapeHtml(device.name)}</div>
               <div class="device-meta">${escapeHtml(device.platform)} · seen ${validSeen ? escapeHtml(seen.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) : "unknown"}</div></div>
-            </div><span class="online-badge ${online ? "" : "offline-badge"}">${online ? "Online" : "Offline"}</span>
+            </div><div class="device-actions">
+              <span class="online-badge ${online ? "" : "offline-badge"}">${online ? "Online" : "Offline"}</span>
+              <button class="device-remove" type="button" data-delete-device="${escapeHtml(device.id)}" data-device-name="${escapeHtml(device.name)}">Remove</button>
+            </div>
           </article>`;
         }).join("");
       }
@@ -655,6 +659,23 @@
         await api(`/api/admin/trackers/${encodeURIComponent(id)}`, { method: "DELETE" });
         await refresh();
       } catch (error) {
+        document.querySelector("#dashboard-message").textContent = error.message;
+      }
+    });
+    document.querySelector("#device-list").addEventListener("click", async event => {
+      const button = event.target.closest("[data-delete-device]");
+      if (!button) return;
+      const deviceName = button.dataset.deviceName;
+      if (!window.confirm(
+        `Remove "${deviceName}"? Its usage history and tracker/schedule assignments will also be deleted.`
+      )) return;
+      button.disabled = true;
+      try {
+        await api(`/api/admin/devices/${encodeURIComponent(button.dataset.deleteDevice)}`, { method: "DELETE" });
+        document.querySelector("#dashboard-message").textContent = `Device "${deviceName}" removed.`;
+        await refresh();
+      } catch (error) {
+        button.disabled = false;
         document.querySelector("#dashboard-message").textContent = error.message;
       }
     });
